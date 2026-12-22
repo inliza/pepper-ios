@@ -1,19 +1,32 @@
 import SwiftUI
 
 struct HomeView: View {
+    let name: String
+    let logout: () -> Void
+    @State private var confirmLogout = false
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
-                        Label("pepper", systemImage: "leaf.fill").font(.title2.bold()).foregroundStyle(Color.pepper)
+                        PepperLogo(width: 102)
                         Spacer()
-                        Text("Datos de ejemplo").font(.caption).foregroundStyle(.secondary)
+                        Text("Datos de ejemplo").fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
+                        Button { confirmLogout = true } label: {
+                            Image(systemName: "rectangle.portrait.and.arrow.right")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Cerrar sesión")
+                        .confirmationDialog("¿Cerrar la sesión de Pepper?", isPresented: $confirmLogout, titleVisibility: .visible) {
+                            Button("Sí, cerrar sesión", role: .destructive, action: logout)
+                            Button("Cancelar", role: .cancel) {}
+                        }
                     }
-                    Text("Hola, Lizardo").font(.largeTitle.bold())
+                    Text(name.isEmpty ? "Hola" : "Hola, \(name)").font(.largeTitle.bold())
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("DINERO PROPIO HOY").font(.caption.bold()).tracking(1)
-                        Text("RD$40,000").font(.largeTitle.bold())
+                        Text("Tu dinero disponible").font(.subheadline.weight(.medium))
+                        Text("RD$40,000.00").font(.largeTitle.bold())
                         Text("RD$50,000 en banco − RD$10,000 de terceros").font(.footnote)
                         Divider().overlay(.white.opacity(0.3))
                         ViewThatFits {
@@ -22,7 +35,7 @@ struct HomeView: View {
                         }
                     }
                     .padding(20).foregroundStyle(.white)
-                    .background(Color(red: 0.04, green: 0.24, blue: 0.21), in: RoundedRectangle(cornerRadius: 24))
+                    .background(Color.pepperGreen, in: RoundedRectangle(cornerRadius: 24))
                     Text("Próximos pagos").font(.title2.bold())
                     VStack(spacing: 16) {
                         payment("wifi", "Internet Claro", "5 ene · Servicios", "RD$1,800")
@@ -34,7 +47,8 @@ struct HomeView: View {
                     ConnectionView()
                     #endif
                 }.padding()
-            }.background(Color(.systemGroupedBackground))
+            }.foregroundStyle(Color.ink)
+            .background(Color(.systemGroupedBackground))
         }
     }
 
@@ -54,7 +68,7 @@ struct HomeView: View {
     private func payment(_ icon: String, _ name: String, _ date: String, _ amount: String) -> some View {
         HStack {
             Image(systemName: icon).foregroundStyle(Color.pepper).frame(width: 38, height: 38)
-                .background(Color.pepper.opacity(0.12), in: Circle())
+                .background(Color.pepperMint, in: Circle())
             VStack(alignment: .leading) {
                 Text(name).bold()
                 Text(date).font(.caption).foregroundStyle(.secondary)
@@ -65,4 +79,4 @@ struct HomeView: View {
     }
 }
 
-#Preview { HomeView() }
+#Preview { HomeView(name: "Lizardo", logout: {}).environment(AppDependencies.demo.api) }

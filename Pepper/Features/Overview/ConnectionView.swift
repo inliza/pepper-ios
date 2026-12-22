@@ -2,31 +2,28 @@
 import SwiftUI
 
 struct ConnectionView: View {
+    @Environment(APIClient.self) private var client
     @State private var checking = false
+    @State private var failed = false
     @State private var status = ""
     var body: some View {
         VStack(alignment: .leading) {
             Button("Probar API local", systemImage: "network") {
                 Task { await check() }
             }.disabled(checking)
-            Text(checking ? "Conectando…" : status).font(.footnote)
+            Text(checking ? "Conectando…" : status).font(.footnote).foregroundStyle(failed ? Color.pepperError : Color.secondary)
         }
     }
 
     private func check() async {
-        struct Health: Decodable { let status: String }
+        failed = false
         checking = true
         defer { checking = false }
         do {
-            let url = URL(string: "http://127.0.0.1:3000/api/v1/health")!
-            let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 5))
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  try JSONDecoder().decode(Health.self, from: data).status == "ok" else {
-                status = "Respuesta inesperada de la API."
-                return
-            }
+            try await client.checkHealth()
             status = "API disponible · Se siguen mostrando datos de ejemplo."
         } catch {
+            failed = true
             status = "No se pudo verificar Pepper en el puerto 3000."
         }
     }
