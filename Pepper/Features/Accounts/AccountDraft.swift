@@ -1,0 +1,183 @@
+import Foundation
+import Observation
+
+enum ProductKind: String, CaseIterable, Identifiable, Sendable {
+  case bank, cash
+  case card = "credit_card"
+  case loan
+  var id: String { rawValue }
+  var label: String {
+    switch self {
+    case .bank: "Cuenta de banco"
+    case .cash: "Efectivo"
+    case .card: "Tarjeta de crédito"
+    case .loan: "Préstamo"
+    }
+  }
+  var title: String {
+    switch self {
+    case .bank: "Agregar cuenta"
+    case .cash: "Agregar efectivo"
+    case .card: "Agregar tarjeta"
+    case .loan: "Agregar préstamo"
+    }
+  }
+  var hint: String {
+    switch self {
+    case .bank: "Ahorro, corriente o nómina"
+    case .cash: "Dinero en mano"
+    case .card: "Límite, corte y pago"
+    case .loan: "Cuotas y vencimiento"
+    }
+  }
+  var icon: String {
+    switch self {
+    case .bank: "building.columns"
+    case .cash: "banknote"
+    case .card: "creditcard"
+    case .loan: "doc.text"
+    }
+  }
+  var debt: Bool { self == .card || self == .loan }
+  var usesDigits: Bool { self == .card || self == .bank }
+}
+
+struct AccountBody: Encodable, Sendable {
+  let name, kind, currency, opening_balance: String
+  let institution_id, last_four_digits, credit_limit: String?
+  let closing_day, payment_day: Int?
+}
+
+struct LoanBody: Codable, Sendable {
+  let account_id, principal, annual_rate, installment, next_due_date: String
+  let last_due_date: String?
+}
+
+struct Schedules: Decodable, Sendable { let loans: [LoanBody] }
+
+struct ProductDraft {
+  let kind: ProductKind
+  var name = "", amount = "", currency = "DOP", institution = "", digits = "", limit = ""
+  var closing: Int?, payment: Int?
+  var principal = "", rate = "", installment = ""
+  var next: Date?, last: Date?
+  static let zone = TimeZone(identifier: "America/Santo_Domingo")!
+
+  static func day(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = zone
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: date)
+  }
+
+  static func decimal(_ input: String, positive: Bool = false, rate: Bool = false) -> String? {
+    let text = input.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+    let valid =
+      rate
+      ? text.wholeMatch(of: /(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,5})?/) != nil
+      : text.wholeMatch(of: /(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?/) != nil
+    guard valid, let number = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+      !positive || number > 0
+    else { return nil }
+    return text
+  }
+
+  var account: AccountBody? {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= 100, let value = Self.decimal(amount) else {
+      return nil
+    }
+    if kind.usesDigits && !digits.isEmpty && digits.wholeMatch(of: /[0-9]{4}/) == nil { return nil }
+    let card = kind == .card
+    let credit = Self.decimal(limit, positive: true)
+    if card
+      && (credit == nil || (closing == nil) != (payment == nil)
+        || ![closing, payment].compactMap({ $0 }).allSatisfy({ (1...31).contains($0) }))
+    {
+      return nil
+    }
+    return AccountBody(
+      name: trimmed, kind: kind.rawValue, currency: currency,
+      opening_balance: kind.debt && Self.decimal(value, positive: true) != nil
+        ? "-" + value : value,
+      institution_id: kind == .cash || institution.isEmpty ? nil : institution,
+      last_four_digits: kind.usesDigits && !digits.isEmpty ? digits : nil,
+      credit_limit: card ? credit : nil, closing_day: card ? closing : nil,
+      payment_day: card ? payment : nil)
+  }
+
+  func schedule(for id: String) -> LoanBody? {
+    guard kind == .loan, let original = Self.decimal(principal, positive: true),
+      let interest = Self.decimal(rate, rate: true),
+      let fee = Self.decimal(installment, positive: true),
+      let next, last.map({ Self.day($0) >= Self.day(next) }) ?? true
+    else { return nil }
+    return LoanBody(
+      account_id: id, principal: original, annual_rate: interest, installment: fee,
+      next_due_date: Self.day(next), last_due_date: last.map(Self.day))
+  }
+}
+
+protocol AccountWriter: Sendable {
+  func createAccount(_ body: AccountBody) async throws -> String
+  func createSchedule(_ body: LoanBody) async throws
+}
+
+@MainActor @Observable
+final class ProductSubmission {
+  private(set) var accountID: String?
+  private(set) var saving = false
+  private(set) var completed = false
+  var message: String?
+  init(existing: String? = nil) { accountID = existing }
+
+  func submit(_ draft: ProductDraft, to writer: any AccountWriter) async {
+    guard !saving, !completed else { return }
+    if draft.kind == .loan && draft.schedule(for: accountID ?? "") == nil {
+      message =
+        "Completa monto original, tasa, cuota y próximo pago. La última cuota no puede ser anterior al próximo pago."
+      return
+    }
+    saving = true
+    message = nil
+    defer { saving = false }
+    do {
+      if accountID == nil {
+        guard let body = draft.account else {
+          message = "Revisa el nombre, el importe y los campos de la cuenta."
+          return
+        }
+        accountID = try await writer.createAccount(body)
+      }
+      if draft.kind == .loan, let id = accountID, let body = draft.schedule(for: id) {
+        try await writer.createSchedule(body)
+      }
+      completed = true
+    } catch {
+      message =
+        accountID == nil
+        ? "No pudimos confirmar el registro. Revisa Cuentas antes de repetirlo."
+        : "El préstamo ya está creado. Reintenta solo las cuotas o complétalas desde Cuentas."
+    }
+  }
+}
+
+extension Wallet {
+  var debt: Decimal? {
+    guard let balance else { return nil }
+    switch kind {
+    case "credit_card": return credit_limit.map { max(0, $0.value - balance.value) }
+    case "loan": return max(0, -balance.value)
+    default: return nil
+    }
+  }
+  var amountLabel: String {
+    if kind == "credit_card" || kind == "loan" {
+      guard let debt else { return "Deuda sin confirmar" }
+      return "Debes " + Amount(value: debt).text(currency)
+    }
+    if kind == "bank" || kind == "cash" { return personal_balance?.text(currency) ?? "—" }
+    return (personal_balance ?? balance)?.text(currency) ?? "—"
+  }
+}

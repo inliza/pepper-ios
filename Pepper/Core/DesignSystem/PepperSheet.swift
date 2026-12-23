@@ -1,0 +1,114 @@
+import SwiftUI
+
+struct PepperSheet<Content: View>: View {
+  let title: String
+  var action: String? = nil
+  var saving = false
+  var disabled = false
+  var message: String? = nil
+  var submit: () -> Void = {}
+  @ViewBuilder var content: () -> Content
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var mode
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Text(title).font(.headline.bold()).multilineTextAlignment(.center)
+        .padding(.horizontal, 46).frame(maxWidth: .infinity, minHeight: 48)
+        .overlay(alignment: .leading) {
+          Button {
+            dismiss()
+          } label: {
+            Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
+          }.accessibilityLabel("Cerrar").foregroundStyle(Color.ink)
+        }.padding(.top, 18)
+      ScrollView {
+        VStack(spacing: 0) { content() }.padding(.vertical, 14)
+      }.scrollDismissesKeyboard(.interactively)
+      if let message {
+        Text(message).foregroundStyle(Color.pepperError).font(.footnote).padding(.vertical, 8)
+      }
+      if let action {
+        Button(action, action: submit)
+          .buttonStyle(PepperPrimaryButton())
+          .disabled(disabled || saving).opacity(disabled ? 0.55 : 1)
+          .padding(.bottom, 12)
+      }
+    }
+    .padding(.horizontal, 24).fontDesign(.rounded).foregroundStyle(Color.ink)
+    .background((mode == .dark ? Color.welcomeBackground : Color.white).ignoresSafeArea())
+    .presentationDragIndicator(.visible).presentationCornerRadius(34)
+    .interactiveDismissDisabled(saving).disabled(saving)
+  }
+}
+
+struct PepperPrimaryButton: ButtonStyle {
+  @Environment(\.colorScheme) private var mode
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.headline.bold()).frame(maxWidth: .infinity, minHeight: 54)
+      .foregroundStyle(mode == .dark ? Color.welcomeBackground : .white)
+      .background(Color.pepper, in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
+  }
+}
+
+struct PepperRow<Field: View>: View {
+  let label: String
+  @ViewBuilder var field: () -> Field
+  @Environment(\.dynamicTypeSize) private var size
+  var body: some View {
+    let layout =
+      size.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+    layout {
+      Text(label).foregroundStyle(Color.welcomeCaption).layoutPriority(1)
+      Spacer(minLength: 6)
+      field().multilineTextAlignment(.trailing).fontWeight(.semibold).tint(.pepper)
+    }.padding(.vertical, 5).frame(minHeight: 54)
+    Divider()
+  }
+}
+
+struct PepperAmount: View {
+  let label: String
+  let currency: String
+  @Binding var amount: String
+  var body: some View {
+    VStack(spacing: 4) {
+      Text(label).font(.subheadline).foregroundStyle(Color.welcomeCaption)
+      HStack(spacing: 5) {
+        Text(currency == "DOP" ? "RD$" : currency == "USD" ? "US$" : currency)
+          .font(.title2.bold()).foregroundStyle(Color.welcomeCaption)
+        PepperNumericField(text: $amount, title: label, large: true)
+      }
+    }.frame(maxWidth: .infinity).padding(.top, 8)
+  }
+}
+
+struct PepperNumericField: View {
+  @Binding var text: String
+  let title: String
+  var rate = false
+  var large = false
+  @FocusState private var editing: Bool
+  private var display: String {
+    guard !editing, !rate, let raw = ProductDraft.decimal(text),
+      let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+    else { return text }
+    return value.formatted(
+      .number.locale(Locale(identifier: "es_DO")).precision(.fractionLength(0...2)))
+  }
+  var body: some View {
+    let placeholder = large ? "0" : "Requerido"
+    Text(display.isEmpty ? placeholder : display)
+      .lineLimit(1)
+      .hidden()
+      .overlay {
+        TextField(placeholder, text: Binding(get: { display }, set: { text = $0 }))
+          .focused($editing).keyboardType(.decimalPad).accessibilityLabel(title)
+          .multilineTextAlignment(large ? .center : .trailing)
+      }
+      .font(large ? .system(size: 48, weight: .bold, design: .rounded) : .body.weight(.semibold))
+      .padding(.horizontal, 2)
+      .frame(minHeight: 44)
+  }
+}

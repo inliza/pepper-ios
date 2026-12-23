@@ -1,0 +1,147 @@
+import Foundation
+
+struct Amount: Decodable, Sendable {
+  let value: Decimal
+  init(value: Decimal) { self.value = value }
+  init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if let number = try? c.decode(Decimal.self) {
+      value = number
+    } else {
+      let raw = try c.decode(String.self)
+      guard raw.wholeMatch(of: /-?[0-9]+(?:\.[0-9]+)?/) != nil,
+        let number = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
+      else {
+        throw DecodingError.dataCorruptedError(in: c, debugDescription: "Importe inválido")
+      }
+      value = number
+    }
+  }
+
+  func text(_ code: String) -> String {
+    if let currency = Money.Currency(rawValue: code) {
+      return Money(amount: value, currency: currency).formatted
+    }
+    return code + " " + value.formatted(.number.precision(.fractionLength(0...2)))
+  }
+}
+
+struct Position: Decodable, Sendable {
+  let currency, snapshot_date: String
+  let available_balance, bank_balance, third_party_funds, pending_classification,
+    committed_money: Amount
+  let missing_payment_accounts: [String]
+}
+struct Projection: Decodable, Sendable {
+  let currency, as_of: String
+  let periods: [Period]
+  struct Period: Decodable, Sendable {
+    let month: String
+    let variable, committed, net, closing, income: Amount
+    let first_deficit: String?
+  }
+}
+struct Payment: Decodable, Identifiable, Sendable {
+  let id, currency, description, due_date: String
+  let remaining: Amount
+  let paid, amount: Amount?
+  let overdue: Bool
+  let included: Bool?
+}
+struct BankCatalog: Decodable, Sendable {
+  let institutions: [Bank]
+  struct Bank: Decodable, Identifiable, Sendable { let id, name: String }
+}
+struct Wallet: Decodable, Identifiable, Sendable {
+  let id, name, kind, currency: String
+  let balance, credit_limit, personal_balance: Amount?
+  let institution_id, last_four_digits: String?
+  var key: String { id + currency }
+}
+struct Movement: Decodable, Identifiable, Sendable {
+  let id, description, currency, kind, occurred_at: String
+  let amount: Amount
+  let personal_amount: Amount?
+  let account_id: String
+  let destination_account_id, destination_currency, commitment_id: String?
+  let destination_amount: Amount?
+}
+struct Alerts: Decodable, Sendable {
+  let items: [Notice]
+  let has_more: Bool
+  struct Notice: Decodable, Sendable { let code, bank: String }
+}
+struct ScenarioSummary: Decodable, Identifiable { let id, name: String }
+struct ScenarioGoals: Decodable {
+  let goals: [Goal]
+  struct Goal: Decodable {
+    let name, currency, deadline: String
+    let amount, saved: Amount
+  }
+}
+
+struct Dashboard: Sendable {
+  var positions: [Position] = []
+  var projections: [Projection] = []
+  var payments: [Payment] = []
+  var accounts: [Wallet] = []
+  var alerts: Alerts?
+  var loans: [LoanBody] = []
+  var banks: [BankCatalog.Bank] = []
+  var custody: [CustodyRow]?
+  var parties: [Party]?
+  var activity, monthActivity, received, expenses: [Movement]?
+  func label(_ account: Wallet) -> String {
+    let bank = banks.first { $0.id == account.institution_id }?.name
+    return [
+      bank == account.name ? nil : bank, account.name, account.last_four_digits.map { "••" + $0 },
+    ]
+    .compactMap { $0 }.joined(separator: " · ")
+  }
+  func route(_ movement: Movement) -> String {
+    func endpoint(_ id: String, _ code: String) -> String {
+      guard let a = accounts.first(where: { $0.id == id && $0.currency == code }) else {
+        return "Cuenta no disponible"
+      }
+      return label(a) + " (" + code + ")"
+    }
+    let source = endpoint(movement.account_id, movement.currency)
+    if let id = movement.destination_account_id {
+      return source + " → " + endpoint(id, movement.destination_currency ?? movement.currency)
+    }
+    return (movement.kind == "income" ? "Destino · " : "Origen · ") + source
+  }
+  var currencies: [String] {
+    Set(
+      positions.map(\.currency) + accounts.map(\.currency) + payments.map(\.currency)
+        + projections.map(\.currency)
+    ).sorted()
+  }
+  func pending(_ currency: String) -> [Payment] {
+    payments.filter { $0.currency == currency && $0.remaining.value > 0 }.sorted {
+      $0.due_date < $1.due_date
+    }
+  }
+}
+
+enum LocalDay {
+  static func text(_ raw: String?, format: String = "d MMM") -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "es_DO")
+    f.timeZone = TimeZone(identifier: "America/Santo_Domingo")
+    f.dateFormat = "yyyy-MM-dd"
+    var date = Date()
+    if let raw {
+      let iso = ISO8601DateFormatter()
+      iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      guard
+        let parsed = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+          ?? f.date(from: raw)
+      else { return raw }
+      date = parsed
+    }
+    f.dateFormat = format
+    let text = f.string(from: date)
+    return text.prefix(1).uppercased() + text.dropFirst()
+  }
+}

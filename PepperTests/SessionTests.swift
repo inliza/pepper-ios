@@ -11,6 +11,18 @@ import XCTest
 }
 
 final class SessionTests: XCTestCase {
+    func testRefreshKeychain() throws {
+        let store = RefreshStore(service: "pepper.tests." + UUID().uuidString)
+        defer { store.clear() }
+        XCTAssertNil(try store.load())
+        try store.save("subject:first")
+        XCTAssertEqual(try store.load(), "subject:first")
+        try store.save("subject:second")
+        XCTAssertEqual(try store.load(), "subject:second")
+        store.clear()
+        XCTAssertNil(try store.load())
+    }
+
     @MainActor func testInstallRestoreLogoutAndReinstall() async throws {
         let marker = SessionMarker(url: URL.temporaryDirectory.appending(path: UUID().uuidString))
         defer { marker.clear() }

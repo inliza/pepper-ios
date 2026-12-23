@@ -3,7 +3,7 @@ import GoogleSignIn
 
 @main
 struct PepperApp: App {
-    private let dependencies = AppDependencies.demo
+    private let dependencies = AppDependencies.live
 
     var body: some Scene {
         WindowGroup {

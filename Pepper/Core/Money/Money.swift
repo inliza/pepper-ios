@@ -7,6 +7,7 @@ struct Money: Codable, Equatable, Sendable {
 
     var formatted: String {
         let symbol = currency == .DOP ? "RD$" : "US$"
-        return symbol + amount.formatted(.number.locale(Locale(identifier: "es_DO")).precision(.fractionLength(0...2)))
+        let digits = amount == Decimal(NSDecimalNumber(decimal: amount).int64Value) ? 0 : 2
+        return symbol + amount.formatted(.number.locale(Locale(identifier: "es_DO")).precision(.fractionLength(digits)))
     }
 }

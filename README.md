@@ -6,13 +6,13 @@ Abre `Pepper.xcodeproj` y elige el esquema compartido Pepper. Usa un simulador c
 
 - `Pepper/App` contiene la entrada, la composición de servicios en AppDependencies y la navegación en RootView.
 - `Pepper/Features` agrupa cada funcionalidad. Sigue Transactions para nuevas pantallas. La vista muestra datos, el modelo gestiona el estado y el repositorio obtiene los datos. Los DTO pertenecen a su funcionalidad.
-- `Pepper/Core` reúne Networking, Money, DesignSystem y el futuro módulo Security. Conserva el importe en Decimal junto con su moneda.
+- `Pepper/Core` reúne Networking, Money, DesignSystem y Security. Conserva el importe en Decimal junto con su moneda.
 - `Pepper/Resources` se reserva para recursos de la app.
 - `PepperTests` y `PepperUITests` tienen destinos independientes en la raíz.
 
-Inicio y Gastos usan ejemplos. En Debug, el simulador permite consultar manualmente el estado de la API local en http://127.0.0.1:3000/api/v1/health. Las credenciales de Potts pertenecen al servidor.
+Inicio y Gastos consultan la API autenticada. Los saldos se separan por moneda. Inicio permite crear una cuenta bancaria o de efectivo y registrar ingresos. En Debug, el simulador permite consultar manualmente el estado de la API local en http://127.0.0.1:3000/api/v1/health. Las credenciales de Potts pertenecen al servidor.
 
-Accounts, DetectedTransactions, Budgets, Scenarios, Chat y Commitments quedan reservados para próximas iteraciones. Face ID y la autorización de la API siguen pendientes.
+Inicio muestra hasta tres próximos pagos por moneda y el flujo estimado del mes. El perfil contiene el diagnóstico de conexión y el cierre de sesión. La bandeja es de consulta. La edición de avisos, el chat en iOS y Face ID siguen pendientes.
 
 ## Inicio de sesión con Google
 
@@ -22,4 +22,20 @@ Accounts, DetectedTransactions, Budgets, Scenarios, Chat y Commitments quedan re
 
 El SDK de Google gestiona la sesión. Para restaurarla se exige también una marca local vacía excluida de las copias de seguridad. La revocación, la caducidad de credenciales o un error de conexión pueden exigir iniciar sesión otra vez. Cerrar sesión en Pepper no desconecta otras apps.
 
-La pantalla da acceso a datos de demostración. Antes de mostrar datos reales, el backend debe validar la identidad y autorizar al propietario. Las pruebas de interfaz usan un proveedor simulado exclusivo de Debug en simulador.
+El cliente web de Google debe coincidir con GIDServerClientID en Info.plist y GOOGLE_WEB_CLIENT_ID en la API. El simulador se conecta a 127.0.0.1:3000. Un iPhone físico necesita una URL HTTPS accesible. La sesión requiere validación del servidor. El token de acceso se mantiene en memoria y el de renovación en Keychain, vinculado a la cuenta y al dispositivo. Al salir se borra localmente y se intenta revocar en el servidor.
+
+Las pruebas de interfaz usan un proveedor simulado exclusivo de Debug en simulador.
+
+## Inicio y datos financieros
+
+El resumen usa overview, overview/commitments y planning/evolution. Los pagos muestran el importe pendiente y se ordenan por vencimiento. Cada moneda tiene su propia proyección. Los importes de terceros se informan por separado sin restarlos dos veces del saldo propio. La bandeja muestra los últimos 20 avisos de cada estado.
+
+El catálogo de accounts/catalogs identifica las instituciones. Cuentas permite vincular banco y últimos cuatro dígitos a una cuenta bancaria, tarjeta o préstamo. La asociación corresponde a la cuenta completa. Actividad muestra los extremos de los movimientos según la institución actual, sin duplicarla en la transacción. Los saldos iniciales de deuda se ingresan como importes positivos y se envían con signo negativo a la API. Los ingresos registrados desde Inicio son puntuales.
+
+## Cuentas y hojas de Pepper
+
+Usa PepperSheet para las hojas de la app, PepperRow para las filas y PepperAmount para el importe principal. Los selectores y las alertas de confirmación conservan el comportamiento de iOS.
+
+El menú + permite crear cuentas de banco, efectivo, tarjetas y préstamos. Para tarjetas se envían juntos los dos días como enteros o se omiten ambos. La deuda de tarjeta es el límite menos el crédito disponible, con un mínimo de cero. El dinero propio usa personal_balance.
+
+Al crear un préstamo, ProductSubmission conserva el identificador que devuelve accounts. Si schedules/loans falla se reenvía solo la programación. Al volver a entrar, Cuentas contrasta los préstamos con GET schedules y ofrece Completar cuotas en el detalle de cada préstamo pendiente. Al cerrar la hoja se descartan los valores de cuota sin guardar. Los importes y tasas viajan como cadenas decimales y las fechas se interpretan en America/Santo_Domingo.

@@ -13,5 +13,7 @@
 	</array>
 	<key>GIDClientID</key>
 	<string>$(GOOGLE_CLIENT_PREFIX).apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>280332741160-r01h76se42upejijgdlnnpr56n9qill7.apps.googleusercontent.com</string>
 </dict>
 </plist>

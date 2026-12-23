@@ -18,7 +18,14 @@ struct GoogleLogin: LoginProvider {
         let sdk = GIDSignIn.sharedInstance
         guard sdk.hasPreviousSignIn() else { return nil }
         let user = try await sdk.restorePreviousSignIn()
-        return user.profile?.givenName ?? ""
+        return try await connect(user, restoring: true)
+    }
+
+    private func connect(_ user: GIDGoogleUser, restoring: Bool) async throws -> String {
+        let refreshed = try await user.refreshTokensIfNeeded()
+        guard let token = refreshed.idToken?.tokenString, let subject = refreshed.userID else { throw APIClient.APIError.unauthorized }
+        try await PepperSession.shared.authenticate(idToken: token, subject: subject, restoring: restoring)
+        return refreshed.profile?.givenName ?? ""
     }
 
     func login() async throws -> String? {
@@ -27,13 +34,16 @@ struct GoogleLogin: LoginProvider {
             let presenter = scene.keyWindow?.rootViewController else { throw URLError(.unknown) }
         do {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
-            return result.user.profile?.givenName ?? ""
+            return try await connect(result.user, restoring: false)
         } catch let error as NSError where error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue {
             return nil
         }
     }
 
-    func logout() { GIDSignIn.sharedInstance.signOut() }
+    func logout() {
+        PepperSession.shared.logout()
+        GIDSignIn.sharedInstance.signOut()
+    }
 }
 
 @MainActor @Observable
@@ -72,6 +82,12 @@ final class SessionModel {
             guard let user = try await provider.login() else { return }
             try marker.save()
             name = user
+        } catch APIClient.APIError.unauthorized {
+            provider.logout()
+            message = "No pudimos validar tu cuenta. Usa la cuenta de Google autorizada para Pepper."
+        } catch is URLError {
+            provider.logout()
+            message = "No pudimos conectar con Pepper. Revisa la conexión y el servidor."
         } catch {
             provider.logout()
             message = "No pudimos iniciar sesión con Google. Revisa tu conexión e inténtalo de nuevo."
