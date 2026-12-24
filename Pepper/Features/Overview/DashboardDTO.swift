@@ -51,7 +51,10 @@ struct Payment: Decodable, Identifiable, Sendable {
 }
 struct BankCatalog: Decodable, Sendable {
   let institutions: [Bank]
-  struct Bank: Decodable, Identifiable, Sendable { let id, name: String }
+  struct Bank: Decodable, Identifiable, Sendable {
+    let id, name: String
+    var code: String?
+  }
 }
 struct Wallet: Decodable, Identifiable, Sendable {
   let id, name, kind, currency: String
@@ -68,11 +71,6 @@ struct Movement: Decodable, Identifiable, Sendable {
   let account_id: String
   let destination_account_id, destination_currency, commitment_id: String?
   let destination_amount: Amount?
-}
-struct Alerts: Decodable, Sendable {
-  let items: [Notice]
-  let has_more: Bool
-  struct Notice: Decodable, Sendable { let code, bank: String }
 }
 struct ScenarioSummary: Decodable, Identifiable { let id, name: String }
 struct ScenarioGoals: Decodable {

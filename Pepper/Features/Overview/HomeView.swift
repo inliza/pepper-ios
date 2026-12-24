@@ -256,9 +256,12 @@ struct HomeView: View {
     VStack(spacing: 0) {
       if let alerts = data.alerts {
         NavigationLink {
-          InboxList(repository: model.repository, initial: alerts)
+          InboxView(dashboard: model)
         } label: {
-          access("Bandeja · " + String(alerts.items.count) + (alerts.has_more ? "+" : ""), "envelope")
+          access(
+            alerts.items.isEmpty ? "Bandeja al día"
+              : "Bandeja · " + String(alerts.items.count) + (alerts.has_more ? "+" : ""),
+            "envelope")
         }
       } else {
         access("Bandeja no disponible", "envelope", available: false)

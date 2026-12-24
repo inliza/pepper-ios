@@ -1,0 +1,240 @@
+import XCTest
+
+@testable import Pepper
+
+private actor FakeInbox: InboxAPI {
+  private(set) var prepared: [AlertReview] = []
+  private(set) var confirmed: [UUID] = []
+  private(set) var pages: [String] = []
+  private var failures: [Error]
+  private var prepareFailure: Error?
+  private let lists: [String: Alerts]
+
+  init(lists: [String: Alerts] = [:], failures: [Error] = [], prepareFailure: Error? = nil) {
+    self.lists = lists
+    self.failures = failures
+    self.prepareFailure = prepareFailure
+  }
+  func alerts(status: String, page: Int) async throws -> Alerts {
+    let key = status + "-" + String(page)
+    pages.append(key)
+    return lists[key] ?? Alerts(items: [], has_more: false)
+  }
+  func prepare(_ review: AlertReview) async throws -> UUID {
+    if let prepareFailure { throw prepareFailure }
+    prepared.append(review)
+    return UUID()
+  }
+  func confirm(_ proposal: UUID) async throws {
+    confirmed.append(proposal)
+    if !failures.isEmpty { throw failures.removeFirst() }
+  }
+}
+
+@MainActor
+final class InboxTests: XCTestCase {
+  private let now = PottsDecision.date("2026-12-23T18:00:00Z")!
+
+  /// Same shape as the answer of inbox/list.
+  private func alert(
+    code: String = "ABCD1234", draft: String? = nil, extraction: String = "rules",
+    kind: String = "bank", missing: String = "[]", duplicates: String = "[]"
+  ) throws -> BankAlert {
+    let fields =
+      draft
+      ?? #"{"kind":"expense","amount":"1250.55","currency":"DOP","last_four":"1911","account_id":"a","description":"Tienda Verde","occurred_at":"2025-12-20T22:10:00-04:00"}"#
+    let account =
+      missing.contains("account_id")
+      ? "null" : #"{"id":"a","name":"Diaria","kind":"\#(kind)","last_four_digits":"1911"}"#
+    return try JSONDecoder().decode(
+      BankAlert.self,
+      from: Data(
+        """
+        {"code":"\(code)","bank":"BPD","version":2,"status":"pending","draft":\(fields),
+        "extraction":"\(extraction)","transaction_id":null,"created_at":"2026-12-23T01:00:00.000Z",
+        "source":"manual_unverified","account":\(account),"candidates":[],"missing":\(missing),
+        "pending_matches":[],"possible_duplicates":\(duplicates)}
+        """.utf8))
+  }
+  private let duplicate =
+    #"[{"id":"t","kind":"expense","description":"Manual","amount":"1250.55","currency":"DOP","occurred_at":"2025-12-21T02:09:00.000Z"}]"#
+  private func income() throws -> BankAlert {
+    try alert(
+      draft:
+        #"{"kind":"income","amount":"340.00","currency":"DOP","description":"Trabajo","occurred_at":"2025-12-19T12:00:00-04:00"}"#)
+  }
+  private func json(_ value: some Encodable) throws -> NSDictionary {
+    try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? NSDictionary)
+  }
+
+  func testAlertShowsItsDataAndWhatBlocksIt() throws {
+    let ready = try alert()
+    XCTAssertEqual(ready.amountText, "− RD$1,250.55")
+    XCTAssertEqual(ready.accountText, "Diaria •• 1911")
+    XCTAssertNil(ready.blocker(now: now))
+    XCTAssertTrue(BankAlert.date("2025-12-21T02:10:00Z", now: now).hasPrefix("20 dic 2025 · 10:10"))
+    XCTAssertTrue(BankAlert.date("2026-12-21T02:10:00Z", now: now).hasPrefix("20 dic · 10:10"))
+    XCTAssertFalse(ready.hasMatches)
+    XCTAssertTrue(try alert(duplicates: duplicate).hasMatches)
+
+    let partial = try alert(
+      draft: #"{"amount":"70.00","currency":"DOP","last_four":"0000"}"#,
+      missing: #"["kind","account_id"]"#)
+    XCTAssertEqual(partial.blocker(now: now), "Falta tipo y cuenta")
+    XCTAssertEqual(partial.title, "Aviso sin concepto")
+    XCTAssertEqual(partial.accountText, "•• 0000")
+
+    XCTAssertNotNil(try alert(extraction: "unsupported").blocker(now: now))
+    XCTAssertNotNil(ready.blocker(now: Date(timeIntervalSince1970: 0)))
+    XCTAssertNil(try income().blocker(now: now))
+    let card = try alert(
+      draft:
+        #"{"kind":"income","amount":"5","currency":"DOP","description":"x","occurred_at":"2025-12-19T12:00:00-04:00"}"#,
+      kind: "credit_card")
+    XCTAssertNotNil(card.blocker(now: now))
+  }
+
+  func testReviewsOnlyDeclareWhatTheOwnerConfirmed() throws {
+    XCTAssertEqual(
+      try json(AlertReview.accept(alert())),
+      ["code": "ABCD1234", "version": 2, "decision": "accept"])
+    XCTAssertEqual(
+      try json(AlertReview.accept(alert(duplicates: duplicate))),
+      ["code": "ABCD1234", "version": 2, "decision": "accept", "distinct": true])
+    XCTAssertEqual(
+      try json(AlertReview.accept(income())),
+      ["code": "ABCD1234", "version": 2, "decision": "accept", "personal": true])
+    XCTAssertEqual(
+      try json(AlertReview.discard(alert())),
+      ["code": "ABCD1234", "version": 2, "decision": "discard"])
+  }
+
+  func testEditSendsOnlyTheDifferences() throws {
+    var draft = AlertDraft(try alert(), now: now)
+    XCTAssertNil(draft.changes(now: now))
+    draft.amount = "1250,55"
+    XCTAssertNil(draft.changes(now: now))
+    draft.amount = "350"
+    draft.description = "  Café "
+    draft.categoryID = "food"
+    XCTAssertEqual(
+      try json(XCTUnwrap(draft.changes(now: now))),
+      ["amount": "350", "description": "Café", "category_id": "food"])
+
+    var categorized = AlertDraft(
+      try alert(
+        draft:
+          #"{"kind":"expense","amount":"5","currency":"DOP","account_id":"a","description":"x","occurred_at":"2025-12-19T12:00:00-04:00","category_id":"food"}"#),
+      now: now)
+    categorized.categoryID = ""
+    categorized.date = try XCTUnwrap(PottsDecision.date("2025-12-20T20:30:00Z"))
+    XCTAssertEqual(
+      try json(XCTUnwrap(categorized.changes(now: now))),
+      ["occurred_at": "2025-12-20T20:30:00Z", "category_id": NSNull()])
+  }
+
+  func testInvalidEditsAreRejected() throws {
+    let base = AlertDraft(try alert(), now: now)
+    for text in ["", "<b>Hola</b>", "Cuenta 1234 5678", String(repeating: "a", count: 101)] {
+      var draft = base
+      draft.description = text
+      XCTAssertNil(draft.changes(now: now), text)
+    }
+    for amount in ["0", "", "1.234", "-5"] {
+      var draft = base
+      draft.amount = amount
+      XCTAssertNil(draft.changes(now: now), amount)
+    }
+    var future = base
+    future.date = now.addingTimeInterval(60)
+    XCTAssertNil(future.changes(now: now))
+  }
+
+  func testOnlyCompatibleAccountsAndCategoriesAreOffered() throws {
+    let banks = try JSONDecoder().decode(
+      [BankCatalog.Bank].self,
+      from: Data(#"[{"id":"p","name":"Popular","code":"BPD"},{"id":"b","name":"BHD","code":"BHD"}]"#.utf8))
+    let wallets = try JSONDecoder().decode(
+      [Wallet].self,
+      from: Data(
+        """
+        [{"id":"a","name":"Diaria","kind":"bank","currency":"DOP","institution_id":"p","last_four_digits":"1911"},
+        {"id":"card","name":"Visa","kind":"credit_card","currency":"DOP","institution_id":"p","last_four_digits":"1911"},
+        {"id":"usd","name":"Dólares","kind":"bank","currency":"USD","institution_id":"p","last_four_digits":"1911"},
+        {"id":"digits","name":"Otra","kind":"bank","currency":"DOP","institution_id":"p","last_four_digits":"2222"},
+        {"id":"bhd","name":"BHD","kind":"bank","currency":"DOP","institution_id":"b","last_four_digits":"1911"},
+        {"id":"cash","name":"Efectivo","kind":"cash","currency":"DOP"}]
+        """.utf8))
+    var draft = AlertDraft(try alert(), now: now)
+    XCTAssertEqual(draft.accounts(wallets, banks: banks).map(\.id), ["a", "card"])
+    draft.kind = "income"
+    XCTAssertEqual(draft.accounts(wallets, banks: banks).map(\.id), ["a"])
+    draft.currency = "USD"
+    XCTAssertEqual(draft.accounts(wallets, banks: banks).map(\.id), ["usd"])
+
+    let categories = try JSONDecoder().decode(
+      [ExpenseCategory].self,
+      from: Data(
+        #"[{"id":"1","name":"Comida","kind":"expense"},{"id":"2","name":"Sueldo","kind":"income"},{"id":"3","name":"Otros","kind":"both"}]"#
+          .utf8))
+    XCTAssertEqual(AlertDraft.categories(categories, kind: "income").map(\.id), ["2", "3"])
+  }
+
+  func testAcceptRemovesTheAlertOnce() async throws {
+    let item = try alert()
+    let api = FakeInbox(lists: ["pending-1": Alerts(items: [item], has_more: false)])
+    let model = InboxModel(api: api)
+    await model.load()
+    let outcome = await model.resolve(.accept(item), success: "Listo")
+    XCTAssertEqual(outcome, .done)
+    XCTAssertEqual(model.items?.count, 0)
+    XCTAssertEqual(model.notice, "Listo")
+    let confirmed = await api.confirmed
+    XCTAssertEqual(confirmed.count, 1)
+  }
+
+  func testLostAnswerRetriesTheSameProposal() async throws {
+    let api = FakeInbox(failures: [URLError(.timedOut)])
+    let model = InboxModel(api: api)
+    let review = AlertReview.accept(try alert())
+    let first = await model.resolve(review, success: "Listo")
+    XCTAssertEqual(first, .failed)
+    XCTAssertNotNil(model.error)
+    let second = await model.resolve(review, success: "Listo")
+    XCTAssertEqual(second, .done)
+    let prepared = await api.prepared
+    let confirmed = await api.confirmed
+    XCTAssertEqual(prepared.count, 1)
+    XCTAssertEqual(confirmed.count, 2)
+    XCTAssertEqual(Set(confirmed).count, 1)
+  }
+
+  func testChangedAlertIsNotConfirmed() async throws {
+    let api = FakeInbox(prepareFailure: APIClient.APIError.conflict)
+    let model = InboxModel(api: api)
+    let outcome = await model.resolve(.accept(try alert()), success: "Listo")
+    XCTAssertEqual(outcome, .changed)
+    XCTAssertNil(model.notice)
+    let confirmed = await api.confirmed
+    XCTAssertTrue(confirmed.isEmpty)
+  }
+
+  func testFilterAndPagesKeepEachListApart() async throws {
+    let a = try alert(code: "AAAAAAAA")
+    let b = try alert(code: "BBBBBBBB")
+    let api = FakeInbox(lists: [
+      "pending-1": Alerts(items: [a], has_more: true),
+      "pending-2": Alerts(items: [a, b], has_more: false),
+    ])
+    let model = InboxModel(api: api)
+    await model.show("pending")
+    await model.loadMore()
+    XCTAssertEqual(model.items?.map(\.code), ["AAAAAAAA", "BBBBBBBB"])
+    XCTAssertFalse(model.hasMore)
+    await model.show("accepted")
+    XCTAssertEqual(model.items?.count, 0)
+    let pages = await api.pages
+    XCTAssertEqual(pages, ["pending-1", "pending-2", "accepted-1"])
+  }
+}

@@ -58,43 +58,6 @@ struct ActivityView: View {
   }
 }
 
-struct InboxList: View {
-  let repository: DashboardRepository
-  let initial: Alerts
-  @State private var filter = "pending"
-  @State private var alerts: Alerts?
-  @State private var failed = false
-  var body: some View {
-    List {
-      Picker("Estado", selection: $filter) {
-        Text("Pendientes").tag("pending")
-        Text("Aceptados").tag("accepted")
-        Text("Descartados").tag("discarded")
-      }.pickerStyle(.segmented)
-      if failed {
-        Text("No pudimos consultar la bandeja.")
-      } else if let alerts {
-        if alerts.items.isEmpty { Text("Sin avisos en esta sección") }
-        ForEach(alerts.items, id: \.code) { item in
-          LabeledContent(item.bank, value: item.code)
-        }
-        if alerts.has_more { Text("Se muestran los 20 avisos más recientes.").font(.footnote) }
-      } else {
-        ProgressView()
-      }
-    }.navigationTitle("Bandeja").task(id: filter) {
-      alerts = nil
-      failed = false
-      do {
-        let next: Alerts =
-          filter == "pending"
-          ? initial : try await repository.read("inbox/list", body: ["status": filter])
-        if !Task.isCancelled { alerts = next }
-      } catch { failed = !Task.isCancelled }
-    }
-  }
-}
-
 struct GoalsView: View {
   let repository: DashboardRepository
   @State private var scenarios: [ScenarioSummary]?

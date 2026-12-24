@@ -1,1 +1,208 @@
-// Espacio reservado para DetectedTransactions.
+import Foundation
+
+/// A bank notice waiting for the owner's decision. It never changes a balance on its own.
+struct BankAlert: Decodable, Identifiable, Sendable {
+  struct Draft: Decodable, Sendable {
+    var kind, currency, description, occurred_at, last_four, account_id, category_id: String?
+    var amount: Amount?
+  }
+  struct Account: Decodable, Sendable {
+    let id, name, kind: String
+    let last_four_digits: String?
+  }
+  struct PendingMatch: Decodable, Sendable {
+    let code: String
+    let description, occurred_at: String?
+  }
+  struct Duplicate: Decodable, Sendable {
+    let id, description, currency, occurred_at: String
+    let amount: Amount
+  }
+
+  let code, bank, status: String
+  let version: Int
+  let extraction: String?
+  let draft: Draft
+  let account: Account?
+  let missing: [String]
+  let pending_matches: [PendingMatch]
+  let possible_duplicates: [Duplicate]
+
+  var id: String { code }
+  var isPending: Bool { status == "pending" }
+  var isIncome: Bool { draft.kind == "income" }
+  /// Rejected or cancelled charges, transfers and card payments cannot be recorded from a notice.
+  var isUnsupported: Bool { extraction == "unsupported" }
+  var hasMatches: Bool { !pending_matches.isEmpty || !possible_duplicates.isEmpty }
+  var title: String { draft.description ?? "Aviso sin concepto" }
+
+  var amountText: String? {
+    guard let amount = draft.amount, let currency = draft.currency else { return nil }
+    let sign = draft.kind == "income" ? "+ " : draft.kind == "expense" ? "− " : ""
+    return sign + amount.text(currency)
+  }
+  var accountText: String? {
+    guard let account else { return draft.last_four.map { "•• " + $0 } }
+    return account.name + (account.last_four_digits.map { " •• " + $0 } ?? "")
+  }
+  var dateText: String? { draft.occurred_at.map { Self.date($0) } }
+
+  /// Names the year only when it is not the current one.
+  static func date(_ raw: String, now: Date = .now) -> String {
+    let current = LocalDay.text(raw, format: "yyyy") == String(ProductDraft.day(now).prefix(4))
+    return LocalDay.text(raw, format: current ? "d MMM · h:mm a" : "d MMM yyyy · h:mm a")
+  }
+
+  /// Why the notice cannot be accepted yet. Nil when it is ready.
+  func blocker(now: Date = .now) -> String? {
+    if isUnsupported {
+      return "Este aviso no se puede registrar desde aquí. Revísalo con tu banco y descártalo."
+    }
+    if !missing.isEmpty {
+      let names = [
+        "amount": "monto", "currency": "moneda", "kind": "tipo", "description": "concepto",
+        "occurred_at": "fecha", "account_id": "cuenta",
+      ]
+      return "Falta " + missing.map { names[$0] ?? $0 }.formatted(
+        .list(type: .and).locale(Locale(identifier: "es_DO")))
+    }
+    if let date = PottsDecision.date(draft.occurred_at), date > now {
+      return "La fecha está en el futuro"
+    }
+    if isIncome, account?.kind != "bank" {
+      return "Un ingreso debe ir a una cuenta de banco"
+    }
+    return nil
+  }
+}
+
+struct Alerts: Decodable, Sendable {
+  let items: [BankAlert]
+  let has_more: Bool
+}
+
+struct AlertChanges: Encodable, Equatable, Sendable {
+  enum Category: Equatable, Sendable { case keep, clear, set(String) }
+  var kind, amount, currency, description, occurred_at, account_id: String?
+  var category = Category.keep
+
+  var isEmpty: Bool { self == AlertChanges() }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, amount, currency, description, occurred_at, account_id, category_id
+  }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encodeIfPresent(kind, forKey: .kind)
+    try c.encodeIfPresent(amount, forKey: .amount)
+    try c.encodeIfPresent(currency, forKey: .currency)
+    try c.encodeIfPresent(description, forKey: .description)
+    try c.encodeIfPresent(occurred_at, forKey: .occurred_at)
+    try c.encodeIfPresent(account_id, forKey: .account_id)
+    switch category {
+    case .keep: break
+    case .clear: try c.encodeNil(forKey: .category_id)
+    case .set(let id): try c.encode(id, forKey: .category_id)
+    }
+  }
+}
+
+struct AlertReview: Encodable, Equatable, Sendable {
+  enum Decision: String, Encodable, Sendable { case accept, edit, discard }
+  let code: String
+  let version: Int
+  let decision: Decision
+  var changes: AlertChanges?
+  /// The owner compared the matches and says this is another movement.
+  var distinct: Bool?
+  /// The owner says the income is their own money.
+  var personal: Bool?
+
+  static func accept(_ alert: BankAlert) -> AlertReview {
+    AlertReview(
+      code: alert.code, version: alert.version, decision: .accept,
+      distinct: alert.hasMatches ? true : nil, personal: alert.isIncome ? true : nil)
+  }
+  static func discard(_ alert: BankAlert) -> AlertReview {
+    AlertReview(code: alert.code, version: alert.version, decision: .discard)
+  }
+  static func edit(_ alert: BankAlert, _ changes: AlertChanges) -> AlertReview {
+    AlertReview(code: alert.code, version: alert.version, decision: .edit, changes: changes)
+  }
+}
+
+/// A review is prepared and then confirmed, as in Potts, so both follow the same server rules.
+protocol InboxAPI: Sendable {
+  func alerts(status: String, page: Int) async throws -> Alerts
+  func prepare(_ review: AlertReview) async throws -> UUID
+  func confirm(_ proposal: UUID) async throws
+}
+
+extension DashboardRepository: InboxAPI {
+  private struct ListQuery: Encodable {
+    let status: String
+    let page: Int
+  }
+  private struct ReviewRequest: Encodable {
+    let operation = "inbox_review"
+    let args: AlertReview
+  }
+
+  func alerts(status: String, page: Int) async throws -> Alerts {
+    #if DEBUG && targetEnvironment(simulator)
+      if DemoInbox.active { return await DemoInbox.shared.alerts(status) }
+    #endif
+    let data = try await send("inbox/list", ListQuery(status: status, page: page))
+    return try JSONDecoder().decode(Alerts.self, from: data)
+  }
+
+  func prepare(_ review: AlertReview) async throws -> UUID {
+    #if DEBUG && targetEnvironment(simulator)
+      if DemoInbox.active { return await DemoInbox.shared.prepare(review) }
+    #endif
+    let data = try await send("agent/operations", ReviewRequest(args: review))
+    return try JSONDecoder().decode(PottsDecision.self, from: data).proposal_id
+  }
+
+  func confirm(_ proposal: UUID) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if DemoInbox.active { return await DemoInbox.shared.confirm(proposal) }
+    #endif
+    guard try await decide(proposal, confirm: true).state == "completed" else {
+      throw APIClient.APIError.invalidResponse
+    }
+  }
+
+  private func send<T: Encodable>(_ path: String, _ body: T) async throws -> Data {
+    let payload = try JSONEncoder().encode(body)
+    let token = try await PepperSession.shared.bearer()
+    return try await api.financeData(path, bearer: token, payload: payload, method: "POST")
+  }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+  /// In-memory notices for the interface tests. Accept and discard move them between lists.
+  actor DemoInbox {
+    static let shared = DemoInbox()
+    static var active: Bool { ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") }
+    private var moved: [String: String] = [:]
+    private var reviews: [UUID: AlertReview] = [:]
+    private let items: [BankAlert] = {
+      let json = ProcessInfo.processInfo.environment["PEPPER_TEST_INBOX"] ?? "[]"
+      return (try? JSONDecoder().decode([BankAlert].self, from: Data(json.utf8))) ?? []
+    }()
+
+    func alerts(_ status: String) -> Alerts {
+      Alerts(items: items.filter { (moved[$0.code] ?? $0.status) == status }, has_more: false)
+    }
+    func prepare(_ review: AlertReview) -> UUID {
+      let id = UUID()
+      reviews[id] = review
+      return id
+    }
+    func confirm(_ id: UUID) {
+      guard let review = reviews.removeValue(forKey: id), review.decision != .edit else { return }
+      moved[review.code] = review.decision == .accept ? "accepted" : "discarded"
+    }
+  }
+#endif

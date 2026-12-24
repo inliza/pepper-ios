@@ -12,7 +12,7 @@ Abre `Pepper.xcodeproj` y elige el esquema compartido Pepper. Usa un simulador c
 
 Inicio y Gastos consultan la API autenticada. Los saldos se separan por moneda. Inicio permite crear una cuenta bancaria o de efectivo y registrar ingresos. En Debug, el simulador permite consultar manualmente el estado de la API local en http://127.0.0.1:3000/api/v1/health. Las credenciales de Potts pertenecen al servidor.
 
-Inicio muestra hasta tres próximos pagos por moneda y el flujo estimado del mes. El perfil contiene el diagnóstico de conexión y el cierre de sesión. La bandeja es de consulta. La edición de avisos, el chat en iOS y Face ID siguen pendientes.
+Inicio muestra hasta tres próximos pagos por moneda y el flujo estimado del mes. El perfil contiene el diagnóstico de conexión y el cierre de sesión. La conexión de la bandeja con correos reales y Face ID siguen pendientes.
 
 ## Inicio de sesión con Google
 
@@ -28,7 +28,7 @@ Las pruebas de interfaz usan un proveedor simulado exclusivo de Debug en simulad
 
 ## Inicio y datos financieros
 
-El resumen usa overview, overview/commitments y planning/evolution. Los pagos muestran el importe pendiente y se ordenan por vencimiento. Cada moneda tiene su propia proyección. Los importes de terceros se informan por separado sin restarlos dos veces del saldo propio. La bandeja muestra los últimos 20 avisos de cada estado.
+El resumen usa overview, overview/commitments y planning/evolution. Los pagos muestran el importe pendiente y se ordenan por vencimiento. Cada moneda tiene su propia proyección. Los importes de terceros se informan por separado sin restarlos dos veces del saldo propio. La bandeja muestra los avisos de cada estado, de 20 en 20. Un aviso solo cambia el saldo al confirmarlo. Aceptar, editar y descartar usan `agent/operations` con `inbox_review` y luego `agent/proposals/decision`, igual que Potts. Si se pierde la respuesta, se confirma otra vez la misma propuesta para no duplicar el movimiento.
 
 El catálogo de accounts/catalogs identifica las instituciones. Cuentas permite vincular banco y últimos cuatro dígitos a una cuenta bancaria, tarjeta o préstamo. La asociación corresponde a la cuenta completa. Actividad muestra los extremos de los movimientos según la institución actual, sin duplicarla en la transacción. Los saldos iniciales de deuda se ingresan como importes positivos y se envían con signo negativo a la API. Los ingresos registrados desde Inicio son puntuales.
 
