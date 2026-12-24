@@ -1,9 +1,18 @@
 import SwiftUI
 
 struct ForecastView: View {
-  let projection: Projection?
+  let projections: [Projection]
+  @State private var currency = "DOP"
+  private var projection: Projection? {
+    projections.first { $0.currency == currency } ?? projections.first
+  }
   var body: some View {
     List {
+      if projections.count > 1 {
+        Picker("Moneda", selection: $currency) {
+          ForEach(projections.map(\.currency), id: \.self) { Text($0) }
+        }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+      }
       if let p = projection {
         ForEach(p.periods, id: \.month) { month in
           Section(LocalDay.text(month.month + "-01", format: "MMMM yyyy")) {

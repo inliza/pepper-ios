@@ -271,7 +271,7 @@ extension PottsDecision {
       : operation == "create_account" ? PottsKind.accounts[kind] : nil
   }
   static let other: Set<String> = Set(
-    "savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_recurring_income edit_recurring_expense"
+    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_recurring_income edit_recurring_expense"
       .split(separator: " ").map(String.init))
   var currency: String { args?.firstBalance.str("currency") ?? "" }
   func rows(data: Dashboard?) -> [PottsRow] {
@@ -340,7 +340,7 @@ extension PottsDecision {
       "payment_day": "Día de pago", "annual_rate": "Tasa anual", "next_due_date": "Próximo pago",
       "last_due_date": "Última cuota", "day_of_month": "Día del mes", "frequency": "Frecuencia",
       "expense_type": "Tipo de gasto", "amount_type": "Importe", "action": "Acción",
-      "expected_on": "Fecha prevista", "title": "Título", "month": "Mes", "year": "Año",
+      "expected_on": "Fecha prevista", "title": "Título", "rate": "Pesos por unidad", "month": "Mes", "year": "Año",
       "period": "Período", "kind": "Tipo",
     ]
     for key in [

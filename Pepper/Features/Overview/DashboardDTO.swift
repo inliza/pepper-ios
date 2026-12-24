@@ -83,6 +83,7 @@ struct ScenarioGoals: Decodable {
 
 struct Dashboard: Sendable {
   var positions: [Position] = []
+  var consolidated: Consolidated?
   var projections: [Projection] = []
   var payments: [Payment] = []
   var accounts: [Wallet] = []
