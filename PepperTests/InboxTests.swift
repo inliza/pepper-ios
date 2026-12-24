@@ -95,6 +95,21 @@ final class InboxTests: XCTestCase {
     XCTAssertNotNil(card.blocker(now: now))
   }
 
+  func testDebitCardAndOwnTransferExplainThemselves() throws {
+    let debit = try alert(
+      draft:
+        #"{"kind":"expense","amount":"20.00","currency":"USD","card":"4321","description":"Tienda","occurred_at":"2025-12-19T12:00:00-04:00"}"#,
+      missing: #"["account_id"]"#)
+    XCTAssertEqual(debit.accountText, "Tarjeta •• 4321")
+    XCTAssertEqual(debit.blocker(now: now), "Falta cuenta")
+
+    let own = try alert(
+      draft: #"{"amount":"1500.00","currency":"DOP","last_four":"1911","transfer":"own"}"#,
+      extraction: "unsupported", missing: #"["kind"]"#)
+    XCTAssertTrue(own.isUnsupported)
+    XCTAssertEqual(own.blocker(now: now)?.contains("entre tus cuentas"), true)
+  }
+
   func testReviewsOnlyDeclareWhatTheOwnerConfirmed() throws {
     XCTAssertEqual(
       try json(AlertReview.accept(alert())),

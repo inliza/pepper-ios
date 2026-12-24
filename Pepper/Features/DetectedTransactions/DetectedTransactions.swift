@@ -4,6 +4,10 @@ import Foundation
 struct BankAlert: Decodable, Identifiable, Sendable {
   struct Draft: Decodable, Sendable {
     var kind, currency, description, occurred_at, last_four, account_id, category_id: String?
+    /// Digits of the card used. A debit card does not share them with its account.
+    var card: String?
+    /// "own" when the money moved between accounts of the same person.
+    var transfer: String?
     var amount: Amount?
   }
   struct Account: Decodable, Sendable {
@@ -42,7 +46,9 @@ struct BankAlert: Decodable, Identifiable, Sendable {
     return sign + amount.text(currency)
   }
   var accountText: String? {
-    guard let account else { return draft.last_four.map { "•• " + $0 } }
+    guard let account else {
+      return draft.last_four.map { "•• " + $0 } ?? draft.card.map { "Tarjeta •• " + $0 }
+    }
     return account.name + (account.last_four_digits.map { " •• " + $0 } ?? "")
   }
   var dateText: String? { draft.occurred_at.map { Self.date($0) } }
@@ -55,6 +61,9 @@ struct BankAlert: Decodable, Identifiable, Sendable {
 
   /// Why the notice cannot be accepted yet. Nil when it is ready.
   func blocker(now: Date = .now) -> String? {
+    if draft.transfer == "own" {
+      return "Es dinero entre tus cuentas. Si falta, regístralo como transferencia en Cuentas y descarta el aviso."
+    }
     if isUnsupported {
       return "Este aviso no se puede registrar desde aquí. Revísalo con tu banco y descártalo."
     }
