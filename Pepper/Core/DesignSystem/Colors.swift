@@ -25,8 +25,8 @@ extension Color {
     static let ink = adaptive(0x10261E, 0xF2FBF7)
     static let welcomeBackground = adaptive(0xE6FAF2, 0x0B2B22)
     static let welcomeCaption = adaptive(0x4E665D, 0xAEC7BD)
-    static let googleSurface = adaptive(0xFFFFFF, 0x131314)
-    static let googleBorder = adaptive(0x747775, 0x8E918F)
-    static let googleText = adaptive(0x1F1F1F, 0xE3E3E3)
+    // Google's neutral button: the same in light and dark, without a border.
+    static let googleSurface = adaptive(0xF2F2F2, 0xF2F2F2)
+    static let googleText = adaptive(0x1F1F1F, 0x1F1F1F)
     static let pepperError = adaptive(0xA3123A, 0xFF9FB6)
 }

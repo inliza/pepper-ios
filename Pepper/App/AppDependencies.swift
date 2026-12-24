@@ -35,7 +35,9 @@ extension AppDependencies {
             let marker = SessionMarker(url: URL.temporaryDirectory.appending(path: "ui-test-session"))
             let offline = arguments.contains("-PepperOfflineUITest")
             if offline { try? marker.save() }
-            return SessionModel(provider: DemoLogin(failures: offline ? 2 : 0), marker: marker)
+            let signedOut = arguments.contains("-PepperSignedOutUITest")
+            return SessionModel(
+                provider: DemoLogin(failures: offline ? 2 : 0, signedOut: signedOut), marker: marker)
         }
         #endif
         return SessionModel(provider: GoogleLogin())
@@ -46,13 +48,17 @@ extension AppDependencies {
 private final class DemoLogin: LoginProvider {
     let configured = true
     private var failures: Int
-    init(failures: Int) { self.failures = failures }
+    private let signedOut: Bool
+    init(failures: Int, signedOut: Bool) {
+        self.failures = failures
+        self.signedOut = signedOut
+    }
     func restore() async throws -> String? {
         if failures > 0 {
             failures -= 1
             throw URLError(.notConnectedToInternet)
         }
-        return "Lizardo"
+        return signedOut ? nil : "Lizardo"
     }
     func login() async throws -> String? { "Lizardo" }
     func logout() {}

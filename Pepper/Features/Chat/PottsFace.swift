@@ -16,37 +16,7 @@ struct PottsFace: View {
             let scale = min(size.width, size.height) / 100
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -4.3, y: 3.2)
-            let body = Path { path in
-              path.move(to: CGPoint(x: 28, y: 38))
-              path.addArc(
-                center: CGPoint(x: 36, y: 38), radius: 8, startAngle: .degrees(180),
-                endAngle: .degrees(360), clockwise: false)
-              path.addLine(to: CGPoint(x: 44, y: 50))
-              path.addCurve(
-                to: CGPoint(x: 57, y: 63), control1: CGPoint(x: 44, y: 59),
-                control2: CGPoint(x: 49, y: 63))
-              path.addCurve(
-                to: CGPoint(x: 80.5, y: 48), control1: CGPoint(x: 66, y: 63),
-                control2: CGPoint(x: 73, y: 58))
-              path.addCurve(
-                to: CGPoint(x: 50, y: 79), control1: CGPoint(x: 77, y: 68),
-                control2: CGPoint(x: 67, y: 79))
-              path.addCurve(
-                to: CGPoint(x: 28, y: 57), control1: CGPoint(x: 37, y: 79),
-                control2: CGPoint(x: 28, y: 71))
-              path.closeSubpath()
-            }
-            context.fill(body, with: .color(.pepper))
-            context.stroke(
-              body, with: .color(.pepper), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
-            let stem = Path { path in
-              path.move(to: CGPoint(x: 36, y: 31))
-              path.addCurve(
-                to: CGPoint(x: 43, y: 16), control1: CGPoint(x: 36, y: 23),
-                control2: CGPoint(x: 38, y: 19))
-            }
-            context.stroke(
-              stem, with: .color(.pepper), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            PepperChile.draw(in: &context)
             let turn =
               time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
             let y = 40 - 20 * sin(turn * .pi)
@@ -59,6 +29,51 @@ struct PottsFace: View {
     }.frame(width: 38, height: 38).animation(
       reduced ? nil : .easeInOut(duration: 0.2), value: thinking
     ).accessibilityHidden(true)
+  }
+}
+
+/// Pepper without its coin, for the places where the coin moves. It uses the units of the artwork.
+struct PepperChile: View {
+  var body: some View {
+    Canvas { context, size in
+      let scale = min(size.width, size.height) / 100
+      context.scaleBy(x: scale, y: scale)
+      context.translateBy(x: -4.3, y: 3.2)
+      Self.draw(in: &context)
+    }
+  }
+  static func draw(in context: inout GraphicsContext) {
+    let body = Path { path in
+      path.move(to: CGPoint(x: 28, y: 38))
+      path.addArc(
+        center: CGPoint(x: 36, y: 38), radius: 8, startAngle: .degrees(180),
+        endAngle: .degrees(360), clockwise: false)
+      path.addLine(to: CGPoint(x: 44, y: 50))
+      path.addCurve(
+        to: CGPoint(x: 57, y: 63), control1: CGPoint(x: 44, y: 59),
+        control2: CGPoint(x: 49, y: 63))
+      path.addCurve(
+        to: CGPoint(x: 80.5, y: 48), control1: CGPoint(x: 66, y: 63),
+        control2: CGPoint(x: 73, y: 58))
+      path.addCurve(
+        to: CGPoint(x: 50, y: 79), control1: CGPoint(x: 77, y: 68),
+        control2: CGPoint(x: 67, y: 79))
+      path.addCurve(
+        to: CGPoint(x: 28, y: 57), control1: CGPoint(x: 37, y: 79),
+        control2: CGPoint(x: 28, y: 71))
+      path.closeSubpath()
+    }
+    context.fill(body, with: .color(.pepper))
+    context.stroke(
+      body, with: .color(.pepper), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+    let stem = Path { path in
+      path.move(to: CGPoint(x: 36, y: 31))
+      path.addCurve(
+        to: CGPoint(x: 43, y: 16), control1: CGPoint(x: 36, y: 23),
+        control2: CGPoint(x: 38, y: 19))
+    }
+    context.stroke(
+      stem, with: .color(.pepper), style: StrokeStyle(lineWidth: 6, lineCap: .round))
   }
 }
 
