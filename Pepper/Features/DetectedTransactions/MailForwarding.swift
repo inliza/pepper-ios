@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -16,6 +17,12 @@ struct MailForwarding: Decodable, Equatable, Sendable {
       ["mail.google.com", "mail-settings.google.com"].contains(url.host())
     else { return nil }
     return url
+  }
+  /// Tells whether this link was already opened, without storing the link itself.
+  var confirmationID: String? {
+    confirmation.map { url in
+      SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
   }
   var receivedText: String? { last_received_at.map { BankAlert.date($0) } }
   /// The last email could not be proven to come from the bank.
@@ -134,7 +141,7 @@ final class MailForwardingModel {
         address = "demo7k2mxq4t@popps.app"
         received = ProcessInfo.processInfo.environment["PEPPER_TEST_MAIL_RECEIVED"]
       case "DELETE": (address, link, received) = (nil, nil, nil)
-      default: if address != nil, received == nil { link = "https://mail.google.com/mail/vf-demo" }
+      default: if address != nil, received == nil { link = link ?? "https://mail.google.com/mail/vf-" + UUID().uuidString }
       }
       return MailForwarding(
         available: true, address: address, gmail_link: link,

@@ -77,6 +77,11 @@ final class MailForwardingTests: XCTestCase {
       XCTAssertNil(try status(link: bad).confirmation)
     }
     XCTAssertNil(try status().confirmation)
+    // A new link from Gmail has to be opened again.
+    XCTAssertEqual(try status(link: link).confirmationID, try status(link: link).confirmationID)
+    XCTAssertNotEqual(
+      try status(link: link).confirmationID, try status(link: link + "2").confirmationID)
+    XCTAssertNil(try status().confirmationID)
   }
 
   func testExplainsWhatFailed() async throws {

@@ -6,6 +6,9 @@ struct MailForwardingView: View {
   @State private var closing = false
   @State private var showSteps = false
   @State private var copied: String?
+  /// Gmail does not say when the owner confirms, so the app only knows that the link was opened.
+  @AppStorage("pepper.mail.openedLink") private var openedLink = ""
+  @Environment(\.openURL) private var openURL
 
   init(api: any MailForwardingAPI) {
     _model = State(initialValue: MailForwardingModel(api: api))
@@ -69,7 +72,7 @@ struct MailForwardingView: View {
 
   @ViewBuilder private var intro: some View {
     Text("Recibe los avisos de tu banco en la bandeja").font(.title2.bold())
-    Text("Popps te da una dirección privada. En Gmail creas un filtro que reenvía ahí solo los avisos de APAP, Banreservas y BHD.")
+    Text("Popps te da una dirección privada. En Gmail creas un filtro que reenvía ahí solo los avisos de APAP, Banreservas, BHD y Popular.")
     fact("Tú confirmas cada movimiento antes de que cambie tu saldo.", "checkmark.circle")
     fact("Popps no entra a tu correo ni guarda el texto de los avisos.", "lock")
     fact("Se configura una sola vez y necesitas una computadora.", "desktopcomputer")
@@ -109,8 +112,18 @@ struct MailForwardingView: View {
     }
     card("2. Confirma el reenvío") {
       if let link = status.confirmation {
-        Text("Gmail envió el enlace de confirmación. Ábrelo y confirma. Después recarga Gmail en la computadora.")
-        Link("Confirmar en Gmail", destination: link).buttonStyle(PepperPrimaryButton())
+        if openedLink == status.confirmationID {
+          Label("Enlace abierto", systemImage: "checkmark.circle.fill")
+            .fontWeight(.semibold).foregroundStyle(Color.pepper)
+          Text("Si confirmaste en Gmail, recárgalo en la computadora y sigue con el filtro.")
+          Button("Abrir el enlace otra vez") { openURL(link) }
+            .foregroundStyle(Color.pepper).frame(minHeight: 44)
+        } else {
+          Text("Gmail envió el enlace de confirmación. Ábrelo y confirma. Después recarga Gmail en la computadora.")
+          Button("Confirmar en Gmail") {
+            openURL(link) { if $0 { openedLink = status.confirmationID ?? "" } }
+          }.buttonStyle(PepperPrimaryButton())
+        }
       } else if status.last_received_at != nil {
         Text("Si Gmail pide confirmar otra vez, el enlace aparecerá aquí.")
       } else {
