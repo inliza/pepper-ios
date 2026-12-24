@@ -14,7 +14,7 @@ final class NavigationTests: XCTestCase {
         {"id":"c","name":"Tarjeta","kind":"credit_card","currency":"DOP","balance":"10000","personal_balance":"10000"}]
         """.utf8))
     let pending = CustodyRow(
-      party_name: nil, account_name: "Casa", currency: "DOP", kind: "pending",
+      party_name: nil, account_id: nil, account_name: "Casa", currency: "DOP", kind: "pending",
       amount: Amount(value: 15000))
     XCTAssertEqual(pending.title, "Por identificar")
     XCTAssertEqual(
@@ -41,6 +41,29 @@ final class NavigationTests: XCTestCase {
     XCTAssertEqual(
       Dashboard(payments: [bill], monthActivity: rows).paidThisMonth(now: now).count, 1)
   }
+  func testExpenseCalendarUsesLocalDatesAcrossMonthBoundaries() throws {
+    let now = try XCTUnwrap(PottsDecision.date("2028-02-24T15:00:00Z"))
+    let records = """
+      [
+        {"id":"a","account_id":"bank","currency":"DOP","description":"Café","amount":"40","personal_amount":"20","kind":"expense","occurred_at":"2028-02-08T02:00:00Z"},
+        {"id":"b","account_id":"bank","currency":"DOP","description":"Almuerzo","amount":"30","personal_amount":"30","kind":"expense","occurred_at":"2028-02-08T04:00:00Z"},
+        {"id":"c","account_id":"bank","currency":"USD","description":"Libro","amount":"5","personal_amount":"5","kind":"expense","occurred_at":"2028-02-08T19:00:00Z"},
+        {"id":"d","account_id":"bank","currency":"DOP","description":"Fondos ajenos","amount":"15","personal_amount":"0","kind":"expense","occurred_at":"2028-02-07T20:00:00Z"},
+        {"id":"e","account_id":"bank","currency":"DOP","description":"Pago de tarjeta","amount":"90","personal_amount":"90","kind":"card_payment","occurred_at":"2028-02-07T20:00:00Z"},
+        {"id":"f","account_id":"bank","currency":"DOP","description":"Mes anterior","amount":"99","personal_amount":"99","kind":"expense","occurred_at":"2028-02-01T02:00:00Z"}
+      ]
+      """
+    let calendar = ExpenseCalendar(now: now)
+    let expenses = calendar.month(try JSONDecoder().decode([Movement].self, from: Data(records.utf8)))
+    XCTAssertEqual(expenses.map(\.id), ["a", "b", "c"])
+    XCTAssertEqual(expenses.map(\.day), ["2028-02-07", "2028-02-08", "2028-02-08"])
+    XCTAssertEqual(ProductDraft.day(calendar.endOfMonth), "2028-02-29")
+    let early = ExpenseCalendar(now: try XCTUnwrap(PottsDecision.date("2028-03-02T15:00:00Z")))
+    XCTAssertEqual(early.week(0).first.map(ProductDraft.day), "2028-02-25")
+    XCTAssertEqual(early.week(0).last.map(ProductDraft.day), "2028-03-02")
+    XCTAssertEqual(early.week(1).last.map(ProductDraft.day), "2028-02-24")
+  }
+
   @MainActor func testPottsState() {
     let chat = PottsChat()
     XCTAssertFalse(chat.thinking)

@@ -4,6 +4,10 @@ struct IncomeDays: View {
   let income: RecurringIncome
   var body: some View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 8) {
+      if let weekday = income.weekday.flatMap(IncomeWeekday.init(rawValue:)) {
+        Text(weekday.label).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+          .background(Color.pepperMint, in: RoundedRectangle(cornerRadius: 15))
+      }
       ForEach(income.days, id: \.self) { day in
         Text("Día \(day)").font(.headline).frame(maxWidth: .infinity, minHeight: 48).background(
           Color.pepperMint, in: RoundedRectangle(cornerRadius: 15)
@@ -27,6 +31,7 @@ struct IncomeSummary: View {
       if !detail { row("Cuenta", income.account) }
       if proposal { row("Moneda", income.currency) }
       if proposal || detail { row(detail ? "Desde" : "Inicio", formatted(income.starts_on)) }
+      if let date = income.effective_on, date > ProductDraft.day(.now) { row("Aplica desde", formatted(date)) }
       if detail, let end = income.ends_on { row("Hasta", formatted(end)) }
       if !proposal && !detail, let next = income.upcoming().first {
         row("Próximo cobro", formatted(next))
@@ -74,12 +79,6 @@ struct IncomesList: View {
               }
               Text(item.money).font(.title2.bold()).monospacedDigit()
               Text(item.cadence + " · " + item.account).foregroundStyle(.secondary)
-              if let next = item.upcoming().first {
-                Label(
-                  "Próximo cobro · " + LocalDay.text(next, format: "d MMM yyyy"),
-                  systemImage: "calendar"
-                ).font(.subheadline)
-              }
             }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
               .padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
               .accessibilityElement(children: .combine)
@@ -97,6 +96,9 @@ struct IncomeDetail: View {
   let id: String
   @State private var selecting = false
   @State private var stopping = false
+  @State private var editing = false
+  @State private var projection: [IncomeProjection]?
+  @State private var projectionFailed = false
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     ScrollView {
@@ -123,35 +125,20 @@ struct IncomeDetail: View {
               }.frame(minHeight: 48)
             }.foregroundStyle(Color.pepper)
           }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
-          let dates = item.upcoming()
-          if !dates.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-              Text("Próximos cobros").font(.headline)
-              ForEach(dates, id: \.self) { date in
-                LabeledContent(LocalDay.text(date, format: "d MMM yyyy"), value: item.money).frame(
-                  minHeight: 44)
-              }
-            }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
-          }
+          projectionCard
           if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
           if store.saving { ProgressView() }
-          Button("Detener ingreso", role: .destructive) { stopping = true }.frame(minHeight: 48)
-            .confirmationDialog(
-              "¿Detener ingreso?", isPresented: $stopping, titleVisibility: .visible
-            ) {
-              Button("Detener ingreso", role: .destructive) {
-                Task {
-                  if await store.stop(id) {
-                    dismiss()
-                    await dashboard.reload()
-                  }
-                }
-              }
-              Button("Cancelar", role: .cancel) {}
-            } message: {
-              Text("No se borrarán los depósitos ya registrados.")
-            }
         }.padding(18).padding(.bottom, 24).disabled(store.saving)
+          .task(id: dashboard.revision) { await loadProjection(item) }
+          .sheet(isPresented: $editing) {
+            RecurringIncomeEditor(rule: item, repository: dashboard.repository) {
+              await store.reload()
+              if let current = store.items.first(where: { $0.id == id }) {
+                await loadProjection(current)
+              }
+              await dashboard.reload()
+            }
+          }
           .sheet(isPresented: $selecting) {
             PepperSheet(title: "Cuenta del ingreso", saving: store.saving, message: store.error) {
               Text("Es donde esperas el depósito. No cambia tu saldo.").foregroundStyle(.secondary)
@@ -166,11 +153,60 @@ struct IncomeDetail: View {
             }.interactiveDismissDisabled(store.saving)
           }
       }
-    }.hidePotts(stopping || selecting).background(Color(.systemGroupedBackground)).navigationTitle(
+    }.hidePotts(stopping || selecting || editing).background(Color(.systemGroupedBackground)).navigationTitle(
       "Ingreso recurrente"
     )
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        PepperActionsMenu {
+          Button { editing = true } label: { Label("Editar", systemImage: "pencil") }
+          PepperStopAction { stopping = true }
+        }.disabled(store.saving || !store.items.contains { $0.id == id })
+      }
+    }
+    .confirmationDialog("¿Detener ingreso?", isPresented: $stopping, titleVisibility: .visible) {
+      Button("Detener ingreso", role: .destructive) {
+        Task {
+          if await store.stop(id) {
+            dismiss()
+            await dashboard.reload()
+          }
+        }
+      }
+      Button("Cancelar", role: .cancel) {}
+    } message: {
+      Text("No se borrarán los depósitos ya registrados.")
+    }
   }
+  private var projectionCard: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Próximos cobros").font(.headline)
+      Text("Proyección según tu calendario").font(.footnote).foregroundStyle(Color.welcomeCaption)
+      if let projection {
+        if projection.isEmpty { Text("Sin cobros próximos").font(.subheadline) }
+        ForEach(projection) { item in
+          LabeledContent(LocalDay.text(item.expected_on, format: "d MMM yyyy"),
+            value: item.amount.text(item.currency)).frame(minHeight: 37)
+        }
+      } else if projectionFailed {
+        Text("No se pudo consultar la proyección.").font(.subheadline)
+      } else {
+        ProgressView()
+      }
+    }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+      .background(.background, in: RoundedRectangle(cornerRadius: 22))
+  }
+
+  private func loadProjection(_ item: RecurringIncome) async {
+    do {
+      let value = try await dashboard.repository.incomeProjection(item)
+      if !Task.isCancelled { projection = value; projectionFailed = false }
+    } catch {
+      if !Task.isCancelled { projection = nil; projectionFailed = true }
+    }
+  }
+
   @ViewBuilder func choice(_ label: String, _ wallet: Wallet?, _ item: RecurringIncome) -> some View
   {
     Button {

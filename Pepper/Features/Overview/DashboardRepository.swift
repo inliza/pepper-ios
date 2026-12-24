@@ -59,9 +59,17 @@ final class DashboardModel {
         let json = ProcessInfo.processInfo.environment["PEPPER_TEST_CATALOG"] ?? "[]"
         let banks = try? JSONDecoder().decode([BankCatalog.Bank].self, from: Data(json.utf8))
         let accounts = ProcessInfo.processInfo.environment["PEPPER_TEST_ACCOUNTS"] ?? "[]"
+        let expenseJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_EXPENSES"] ?? "[]"
+        let expenses = (try? JSONDecoder().decode([Movement].self, from: Data(expenseJSON.utf8))) ?? []
+        let positionJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_HOME_POSITIONS"] ?? "[]"
+        let positions = (try? JSONDecoder().decode([Position].self, from: Data(positionJSON.utf8))) ?? []
+        let paymentsJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_PAYMENTS"] ?? "[]"
+        let payments = (try? JSONDecoder().decode([Payment].self, from: Data(paymentsJSON.utf8))) ?? []
         data = Dashboard(
+          positions: positions, payments: payments,
           accounts: (try? JSONDecoder().decode([Wallet].self, from: Data(accounts.utf8))) ?? [],
-          banks: banks ?? [],custody:[],activity:[],monthActivity:[],received:[],expenses:[])
+          banks: banks ?? [], custody: [], activity: expenses, monthActivity: expenses, received: [],
+          expenses: Movement.personal(expenses, kind: "expense"))
         return
       }
     #endif

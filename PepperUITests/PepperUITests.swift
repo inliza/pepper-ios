@@ -10,10 +10,10 @@ final class PepperUITests: XCTestCase {
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) {
       app.buttons["googleLogin"].tap()
     }
-    XCTAssertTrue(app.staticTexts["Hola, Lizardo"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.images["homePepperLogo"].waitForExistence(timeout: 10))
     app.terminate()
     app.launch()
-    XCTAssertTrue(app.staticTexts["Hola, Lizardo"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.images["homePepperLogo"].waitForExistence(timeout: 8))
     app.tabBars.buttons["Cuentas"].tap()
     for (label, title) in [
       ("Cuenta de banco", "Agregar cuenta"), ("Efectivo", "Agregar efectivo"),
@@ -182,6 +182,34 @@ extension PepperUITests {
     detail.name = "Detalle recurrente"
     detail.lifetime = .keepAlways
     add(detail)
+    let options = app.navigationBars["Ingreso recurrente"].buttons["Más opciones"]
+    options.tap()
+    let menu = XCTAttachment(screenshot: app.screenshot())
+    menu.name = "Opciones del ingreso"
+    menu.lifetime = .keepAlways
+    add(menu)
+    app.buttons["Detener"].tap()
+    XCTAssertTrue(app.buttons["Detener ingreso"].waitForExistence(timeout: 5))
+    let stop = XCTAttachment(screenshot: app.screenshot())
+    stop.name = "Confirmar detener"
+    stop.lifetime = .keepAlways
+    add(stop)
+    if app.buttons["Cancelar"].exists {
+      app.buttons["Cancelar"].tap()
+    } else {
+      // Outside the popover, which covers the lower part of the screen.
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+    }
+    XCTAssertTrue(app.buttons["Detener ingreso"].waitForNonExistence(timeout: 5))
+    options.tap()
+    let edit = app.buttons["Editar"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    edit.tap()
+    XCTAssertTrue(app.buttons["Guardar cambios"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Primer día"].exists)
+    XCTAssertTrue(app.staticTexts["Segundo día"].exists)
+    XCTAssertTrue(app.staticTexts["Aplica desde"].exists)
+    app.buttons["Cerrar"].tap()
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Ingresos recurrentes"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
@@ -241,6 +269,8 @@ extension PepperUITests {
   @MainActor func testAddPartySheet() {
     let app = XCUIApplication()
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_CREATE_PARTY"] =
+      #"{"id":"consultorio","name":"Consultorio","active":true}"#
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) {
       app.buttons["googleLogin"].tap()
@@ -260,11 +290,435 @@ extension PepperUITests {
     name.tap()
     name.typeText("Consultorio")
     XCTAssertTrue(save.isEnabled)
+    save.tap()
+    XCTAssertTrue(app.staticTexts["Listo, Lizardo. Consultorio está agregado."].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["Consultorio"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["Sin dinero guardado"].exists)
+    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
+  }
+}
+
+
+extension PepperUITests {
+  @MainActor func testPayPartOfCommitment() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_PAYMENTS"] = """
+      [{"id":"lights","currency":"DOP","description":"Electricidad","due_date":"2099-01-05","remaining":"500","paid":"100","amount":"600","overdue":false,"purpose":"payment","source":"manual"}]
+      """
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] = """
+      [
+        {"id":"daily","name":"Cuenta diaria","kind":"bank","currency":"DOP","balance":"8000","personal_balance":"8000"},
+        {"id":"cash","name":"Efectivo en mano","kind":"cash","currency":"DOP","balance":"500","personal_balance":"500"},
+        {"id":"card","name":"Tarjeta personal","kind":"credit_card","currency":"DOP","balance":"2000","credit_limit":"3000"}
+      ]
+      """
+    app.launchEnvironment["PEPPER_TEST_TRANSACTION"] =
+      #"{"id":"t1","created_at":"\#(Date.now.ISO8601Format())"}"#
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    let tab = app.tabBars.buttons["Compromisos"]
+    XCTAssertTrue(tab.waitForExistence(timeout: 10))
+    tab.tap()
+    let bill = app.buttons["commitment-lights"]
+    XCTAssertTrue(bill.waitForExistence(timeout: 5))
+    bill.tap()
+    let amount = app.textFields["Monto a pagar"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 5))
+    XCTAssertEqual(amount.value as? String, "500")
+    XCTAssertFalse(app.buttons["Pagar todo"].exists)
+    // Typing replaces the suggested amount.
+    amount.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    amount.typeText("501")
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Escribe un monto de hasta"))
+        .firstMatch.waitForExistence(timeout: 5))
+    amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "200")
+    XCTAssertTrue(app.buttons["Pagar todo"].waitForExistence(timeout: 5))
+    let account = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sale de")).firstMatch
+    account.tap()
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Cuenta diaria")).firstMatch.tap()
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "Pago parcial"
+    sheet.lifetime = .keepAlways
+    add(sheet)
+    app.swipeUp()
+    app.buttons["Revisar y registrar"].tap()
+    XCTAssertTrue(app.buttons["Registrar pago"].waitForExistence(timeout: 5))
+    app.buttons["Registrar pago"].tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pago registrado. Quedan"))
+        .firstMatch.waitForExistence(timeout: 6))
+  }
+
+  @MainActor func testAddAndCancelCommitment() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_PAYMENTS"] = """
+      [{"id":"net","currency":"DOP","description":"Internet","due_date":"2099-01-05","remaining":"1500","paid":"0","amount":"1500","overdue":false,"purpose":"payment","source":"recurring"},
+       {"id":"fee","currency":"DOP","description":"Cuota","due_date":"2099-01-06","remaining":"900","paid":"0","amount":"900","overdue":false,"purpose":"payment","source":"loan","account_id":"l"}]
+      """
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    let tab = app.tabBars.buttons["Compromisos"]
+    XCTAssertTrue(tab.waitForExistence(timeout: 10))
+    tab.tap()
+    let add = app.navigationBars["Compromisos"].buttons["Agregar compromiso"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    add.tap()
+    let amount = app.textFields["Monto"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 5))
+    amount.tap()
+    amount.typeText("2500")
+    let concept = app.textFields["Concepto"]
+    concept.tap()
+    concept.typeText("Seguro")
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Se repite")).firstMatch.tap()
+    app.buttons["Mensual"].tap()
+    XCTAssertTrue(app.switches["Fecha final"].waitForExistence(timeout: 5))
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "Agregar compromiso"
+    sheet.lifetime = .keepAlways
+    self.add(sheet)
+    app.buttons.matching(
+      NSPredicate(format: "label == %@ AND identifier != %@", "Agregar compromiso", "plus")
+    ).firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["Compromiso agregado."].waitForExistence(timeout: 5))
+
+    app.buttons["commitment-fee"].tap()
+    XCTAssertTrue(app.buttons["Cerrar"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Más opciones"].exists)
+    app.buttons["Cerrar"].tap()
+    XCTAssertTrue(app.buttons["Cerrar"].waitForNonExistence(timeout: 5))
+    app.buttons["commitment-net"].tap()
+    let options = app.buttons["Más opciones"]
+    XCTAssertTrue(options.waitForExistence(timeout: 5))
+    options.tap()
+    app.buttons["Omitir pago"].tap()
+    XCTAssertTrue(app.alerts["¿Omitir este pago?"].waitForExistence(timeout: 5))
+    let alert = XCTAttachment(screenshot: app.screenshot())
+    alert.name = "Omitir pago"
+    alert.lifetime = .keepAlways
+    self.add(alert)
+    app.alerts.buttons["Omitir pago"].tap()
+    XCTAssertTrue(app.staticTexts["Pago omitido."].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func testTransferFromListAndDetail() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] =
+      #"[{"id":"b","name":"Diaria","currency":"DOP","kind":"bank","balance":"9000","personal_balance":"9000"},{"id":"u","name":"Dólares","currency":"USD","kind":"bank","balance":"100","personal_balance":"100"}]"#
+    app.launchEnvironment["PEPPER_TEST_TRANSACTION"] =
+      #"{"id":"new","created_at":"2026-12-23T15:00:00.000Z"}"#
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    XCTAssertTrue(app.tabBars.buttons["Cuentas"].waitForExistence(timeout: 10))
+    app.tabBars.buttons["Cuentas"].tap()
+    let transfer = app.buttons["Transferir entre cuentas"]
+    XCTAssertTrue(transfer.waitForExistence(timeout: 5))
+    let list = XCTAttachment(screenshot: app.screenshot())
+    list.name = "Cuentas con transferir"
+    list.lifetime = .keepAlways
+    add(list)
+    transfer.tap()
+    XCTAssertTrue(app.staticTexts["Transferir entre cuentas"].waitForExistence(timeout: 5))
+    app.buttons["Cerrar"].tap()
+
+    app.buttons["walletToggle"].tap()
+    let account = app.buttons["walletAccount-bDOP"]
+    XCTAssertTrue(account.waitForExistence(timeout: 5))
+    account.tap()
+    app.navigationBars["Detalle"].buttons["Más opciones"].tap()
+    app.buttons["Transferir"].tap()
+    let sent = app.textFields["Monto que sale"]
+    XCTAssertTrue(sent.waitForExistence(timeout: 5))
+    sent.tap()
+    sent.typeText("6350")
+    let received = app.textFields["Monto que recibes"]
+    received.tap()
+    received.typeText("100")
+    XCTAssertTrue(app.staticTexts["Tasa resultante, RD$63.50 por US$1"].waitForExistence(timeout: 5))
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "Cambio de moneda"
+    sheet.lifetime = .keepAlways
+    add(sheet)
+    app.buttons["Registrar cambio"].tap()
+    let confirm = app.buttons["Confirmar cambio"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["Cambio registrado."].waitForExistence(timeout: 5))
+    let done = XCTAttachment(screenshot: app.screenshot())
+    done.name = "Cambio registrado"
+    done.lifetime = .keepAlways
+    add(done)
+  }
+
+  @MainActor func testRegisterExpense() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] =
+      #"[{"id":"b","name":"Diaria","currency":"DOP","kind":"bank","balance":"5000","personal_balance":"4000"}]"#
+    app.launchEnvironment["PEPPER_TEST_EXPENSE_CATEGORIES"] =
+      #"[{"id":"food","name":"Comida","kind":"expense"},{"id":"pay","name":"Sueldo","kind":"income"}]"#
+    app.launchEnvironment["PEPPER_TEST_TRANSACTION"] =
+      #"{"id":"new","created_at":"2026-12-23T15:00:00.000Z"}"#
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    XCTAssertTrue(app.tabBars.buttons["Gastos"].waitForExistence(timeout: 10))
+    app.tabBars.buttons["Gastos"].tap()
+    let add = app.navigationBars["Gastos"].buttons["Registrar gasto"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    add.tap()
+    let amount = app.textFields["Monto gastado"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 5))
+    amount.tap()
+    amount.typeText("850")
+    let concept = app.textFields["Almuerzo"]
+    concept.tap()
+    concept.typeText("Cena")
+    XCTAssertTrue(app.staticTexts["Saldo propio después, RD$3,150"].waitForExistence(timeout: 5))
+    let sheet = XCTAttachment(screenshot: app.screenshot())
+    sheet.name = "Registrar gasto"
+    sheet.lifetime = .keepAlways
+    self.add(sheet)
+    app.buttons.matching(
+      NSPredicate(format: "label == %@ AND identifier != %@", "Registrar gasto", "plus")
+    ).firstMatch.tap()
+    let confirm = app.buttons["Confirmar gasto"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado."].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Deshacer"].exists)
+    let done = XCTAttachment(screenshot: app.screenshot())
+    done.name = "Gasto registrado"
+    done.lifetime = .keepAlways
+    self.add(done)
+  }
+
+  @MainActor func testExpenseBarFiltersMovementsAndOpensDetail() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    let day = DateFormatter()
+    day.calendar = Calendar(identifier: .gregorian)
+    day.locale = Locale(identifier: "en_US_POSIX")
+    day.timeZone = TimeZone(identifier: "America/Santo_Domingo")
+    day.dateFormat = "yyyy-MM-dd"
+    let now = Date()
+    let today = day.string(from: now)
+    let yesterday = day.string(from: now.addingTimeInterval(-86400))
+    app.launchEnvironment["PEPPER_TEST_EXPENSE_CATEGORIES"] = """
+      [{"id":"food","name":"Salidas"},{"id":"coffee","name":"Café"}]
+      """
+    app.launchEnvironment["PEPPER_TEST_EXPENSES"] = """
+      [
+        {"id":"lunch","account_id":"bank","category_id":"food","currency":"DOP","description":"Almuerzo","amount":"300","personal_amount":"300","kind":"expense","occurred_at":"\(today)T12:00:00-04:00"},
+        {"id":"coffee","account_id":"bank","category_id":"coffee","currency":"DOP","description":"Café de la mañana","amount":"100","personal_amount":"100","kind":"expense","occurred_at":"\(yesterday)T12:00:00-04:00"}
+      ]
+      """
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) {
+      app.buttons["googleLogin"].tap()
+    }
+    XCTAssertTrue(app.tabBars.buttons["Gastos"].waitForExistence(timeout: 10))
+    app.tabBars.buttons["Gastos"].tap()
+    let bar = app.buttons["expenseDay-" + yesterday]
+    XCTAssertTrue(bar.waitForExistence(timeout: 5))
+    let total = app.staticTexts["expenseChartTotal"]
+    XCTAssertTrue(total.waitForExistence(timeout: 5))
+    XCTAssertTrue(total.label.contains("300"))
+    let chart = XCTAttachment(screenshot: app.screenshot())
+    chart.name = "Gastos — gráfico diario"
+    chart.lifetime = .keepAlways
+    add(chart)
+    bar.tap()
+    let coffee = app.descendants(matching: .any).matching(identifier: "expense-coffee").firstMatch
+    let lunch = app.descendants(matching: .any).matching(identifier: "expense-lunch").firstMatch
+    XCTAssertTrue(coffee.waitForExistence(timeout: 5))
+    XCTAssertFalse(lunch.exists)
+    XCTAssertTrue(total.label.contains("100"))
+    coffee.tap()
+    XCTAssertTrue(app.navigationBars["Movimiento"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Café de la mañana"].exists)
+    let receipt = XCTAttachment(screenshot: app.screenshot())
+    receipt.name = "Gastos — recibo"
+    receipt.lifetime = .keepAlways
+    add(receipt)
+    app.buttons["Listo"].tap()
+    XCTAssertTrue(coffee.waitForExistence(timeout: 5))
+    XCTAssertFalse(lunch.exists)
+    app.buttons["Semana anterior"].tap()
+    XCTAssertFalse(bar.exists)
+    app.buttons["Semana siguiente"].tap()
+    XCTAssertTrue(lunch.waitForExistence(timeout: 5))
+    let todayBar = app.buttons["expenseDay-" + today]
+    todayBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    XCTAssertTrue(coffee.waitForExistence(timeout: 5))
+    XCTAssertTrue(total.label.contains("100"))
+    XCTAssertFalse(lunch.exists)
+  }
+}
+
+extension PepperUITests {
+  @MainActor func testHomeShowsNewDashboardAndOpensItsTiles() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_HOME_POSITIONS"] = """
+      [{"currency":"DOP","snapshot_date":"2026-12-23","available_balance":"8000","bank_balance":"8500","third_party_funds":"500","pending_classification":"0","committed_money":"0","missing_payment_accounts":[]}]
+      """
+    app.launchEnvironment["PEPPER_TEST_HOME_GOALS"] = """
+      {"goals":[{"name":"Viaje de prueba","currency":"DOP","saved":"4000","amount":"10000","deadline":"2099-12-31"}]}
+      """
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    XCTAssertTrue(app.images["homePepperLogo"].waitForExistence(timeout: 8))
+    let balance = app.buttons["homeAvailableBalance"]
+    XCTAssertTrue(balance.waitForExistence(timeout: 5))
+    if app.buttons["Mostrar saldo"].exists { app.buttons["Mostrar saldo"].tap() }
+    XCTAssertTrue(balance.label.contains("8,000"))
+    app.buttons["Ocultar saldo"].tap()
+    XCTAssertEqual(balance.label, "Saldo oculto")
+    XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "de terceros")).firstMatch.exists)
+    app.buttons["Mostrar saldo"].tap()
+    XCTAssertTrue(balance.label.contains("8,000"))
+    let goal = app.buttons["homeGoalTile"]
+    XCTAssertTrue(goal.waitForExistence(timeout: 5))
+    let dashboard = XCTAttachment(screenshot: app.screenshot())
+    dashboard.name = "Inicio — nuevo diseño"
+    dashboard.lifetime = .keepAlways
+    add(dashboard)
+    goal.tap()
+    XCTAssertTrue(app.navigationBars["Meta"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Viaje de prueba"].exists)
+    app.navigationBars["Meta"].buttons.firstMatch.tap()
+    let expenses = app.buttons["homeExpensesTile"]
+    XCTAssertTrue(expenses.waitForExistence(timeout: 5))
+    expenses.tap()
+    XCTAssertTrue(app.navigationBars["Gastos"].waitForExistence(timeout: 5))
+  }
+}
+
+extension PepperUITests {
+  @MainActor func testMockupWalletIncomeAndPaymentSheets() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "America/Santo_Domingo")
+    formatter.dateFormat = "yyyy-MM-dd"
+    let day = formatter.string(from: Date())
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] = """
+      [
+        {"id":"daily","name":"Cuenta diaria","kind":"bank","currency":"DOP","balance":"8000","personal_balance":"8000"},
+        {"id":"cash","name":"Efectivo en mano","kind":"cash","currency":"DOP","balance":"500","personal_balance":"500"},
+        {"id":"card","name":"Tarjeta personal","kind":"credit_card","currency":"DOP","balance":"2000","credit_limit":"3000"}
+      ]
+      """
+    app.launchEnvironment["PEPPER_TEST_DEPOSITS"] = """
+      [{"income_schedule_id":"salary","description":"Nómina","currency":"DOP","expected_on":"\(day)","amount":"4000"}]
+      """
+    app.launchEnvironment["PEPPER_TEST_PAYMENTS"] = """
+      [{"id":"lights","currency":"DOP","description":"Electricidad","due_date":"\(day)","remaining":"500","paid":"100","amount":"600","overdue":false,"purpose":"payment"}]
+      """
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(tabs.buttons["Cuentas"].waitForExistence(timeout: 8))
+    tabs.buttons["Cuentas"].tap()
+    let toggle = app.buttons["walletToggle"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Tarjetas y préstamos"].exists)
+    captureTab("Cuentas", app)
+    toggle.tap()
+    let account = app.buttons["walletAccount-dailyDOP"]
+    XCTAssertTrue(account.waitForExistence(timeout: 5))
+    account.tap()
+    XCTAssertTrue(app.navigationBars["Detalle"].waitForExistence(timeout: 5))
+
+    tabs.buttons["Ingresos"].tap()
+    let receive = app.buttons["Ya lo recibí"]
+    XCTAssertTrue(receive.waitForExistence(timeout: 5))
+    captureTab("Ingresos", app)
+    receive.tap()
+    XCTAssertTrue(app.buttons["Confirmar ingreso"].waitForExistence(timeout: 5))
+    app.buttons["Cerrar"].tap()
+
+    tabs.buttons["Compromisos"].tap()
+    let pay = app.buttons["commitment-lights"]
+    XCTAssertTrue(pay.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["commitmentTotal"].label.contains("500"))
+    captureTab("Compromisos", app)
+    pay.tap()
+    XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Revisar y registrar"].exists)
+    app.buttons["Cerrar"].tap()
+    XCTAssertTrue(pay.waitForExistence(timeout: 5))
+  }
+
+  @MainActor private func captureTab(_ name: String, _ app: XCUIApplication) {
     let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = "Agregar tercero"
+    shot.name = name + " — nuevo diseño"
     shot.lifetime = .keepAlways
     add(shot)
-    app.buttons["Cerrar"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
+  }
+}
+
+extension PepperUITests {
+  @MainActor func testOpenRecurringExpenseEditor() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_RECURRING_EXPENSES"] = """
+      {"expenses":[{"id":"luz","description":"Electricidad","currency":"DOP","frequency":"monthly","starts_on":"2026-12-26","next_due_date":"2027-01-26","amount":"1500","purpose":"payment","amount_type":"variable"}]}
+      """
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    let gastos = app.tabBars.buttons["Gastos"]
+    XCTAssertTrue(gastos.waitForExistence(timeout: 8))
+    gastos.tap()
+    app.buttons["Gastos recurrentes"].tap()
+    let expense = app.buttons["editExpense-luz"]
+    XCTAssertTrue(expense.waitForExistence(timeout: 5))
+    expense.tap()
+    XCTAssertTrue(app.buttons["Guardar cambios"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.switches["Cambiar próximo vencimiento"].exists)
+    XCTAssertTrue(app.switches["Monto variable"].exists)
+    XCTAssertTrue(app.staticTexts["Aplica desde"].exists)
+    app.buttons["Cerrar"].tap()
+    XCTAssertTrue(expense.waitForExistence(timeout: 5))
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Opciones de ")).firstMatch.tap()
+    XCTAssertTrue(app.buttons["Editar"].waitForExistence(timeout: 5))
+    let options = XCTAttachment(screenshot: app.screenshot())
+    options.name = "Opciones del gasto recurrente"
+    options.lifetime = .keepAlways
+    add(options)
+    app.buttons["Detener"].tap()
+    XCTAssertTrue(app.buttons["Detener gasto"].waitForExistence(timeout: 5))
+  }
+}
+
+extension PepperUITests {
+  @MainActor func testProgramWeeklyIncomeShowsWeekdayPicker() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    let incomes = app.tabBars.buttons["Ingresos"]
+    XCTAssertTrue(incomes.waitForExistence(timeout: 8))
+    incomes.tap()
+    app.buttons["Programar ingreso recurrente"].tap()
+    let calendar = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mensual")).firstMatch
+    XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+    calendar.tap()
+    app.buttons["Semanal"].tap()
+    XCTAssertTrue(app.staticTexts["Día de la semana"].waitForExistence(timeout: 5))
+    let weekday = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Lunes")).firstMatch
+    XCTAssertTrue(weekday.exists)
+    weekday.tap()
+    XCTAssertTrue(app.buttons["Viernes"].exists)
+    app.buttons["Viernes"].tap()
+    XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Viernes")).firstMatch.exists)
   }
 }

@@ -32,9 +32,11 @@ El resumen usa overview, overview/commitments y planning/evolution. Los pagos mu
 
 El catálogo de accounts/catalogs identifica las instituciones. Cuentas permite vincular banco y últimos cuatro dígitos a una cuenta bancaria, tarjeta o préstamo. La asociación corresponde a la cuenta completa. Actividad muestra los extremos de los movimientos según la institución actual, sin duplicarla en la transacción. Los saldos iniciales de deuda se ingresan como importes positivos y se envían con signo negativo a la API. Los ingresos registrados desde Inicio son puntuales.
 
+Gastos permite registrar un gasto con +. Admite cuentas bancarias, efectivo y tarjetas, y usa la moneda de la cuenta elegida. Los pagos de facturas o cuotas se registran desde Compromisos. Cuentas registra transferencias entre cuentas bancarias y efectivo. Si cambia la moneda se guarda como cambio, con el importe recibido real. Solo se transfiere dinero propio. Los fondos de terceros requieren las operaciones de custodia. Al pagar un compromiso puedes registrar solo una parte; lo que falte sigue pendiente. Compromisos permite agregar pagos o ahorros, de una vez o recurrentes, y cancelar los pendientes desde los tres puntos. En un recurrente se omite solo ese vencimiento. Las cuotas de préstamos y los cortes de tarjeta no se cancelan. La API solo permite deshacer cobros programados y pagos de compromisos.
+
 ## Cuentas y hojas de Pepper
 
-Usa PepperSheet para las hojas de la app, PepperRow para las filas y PepperAmount para el importe principal. Los selectores y las alertas de confirmación conservan el comportamiento de iOS.
+Usa PepperActionsMenu (tres puntos) para las acciones de un detalle o de una fila, como Editar y Detener, y pide confirmación antes de detener. Usa PepperSheet para las hojas de la app, PepperRow para las filas y PepperAmount para el importe principal. Los selectores y las alertas de confirmación conservan el comportamiento de iOS.
 
 El menú + permite crear cuentas de banco, efectivo, tarjetas y préstamos. Para tarjetas se envían juntos los dos días como enteros o se omiten ambos. La deuda de tarjeta es el límite menos el crédito disponible, con un mínimo de cero. El dinero propio usa personal_balance.
 

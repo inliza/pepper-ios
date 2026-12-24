@@ -47,6 +47,7 @@ struct Payment: Decodable, Identifiable, Sendable {
   let paid, amount: Amount?
   let overdue: Bool
   let included: Bool?
+  var purpose, account_id, source: String?
 }
 struct BankCatalog: Decodable, Sendable {
   let institutions: [Bank]
@@ -56,12 +57,14 @@ struct Wallet: Decodable, Identifiable, Sendable {
   let id, name, kind, currency: String
   let balance, credit_limit, personal_balance: Amount?
   let institution_id, last_four_digits: String?
+  var is_savings: Bool?
   var key: String { id + currency }
 }
 struct Movement: Decodable, Identifiable, Sendable {
   let id, description, currency, kind, occurred_at: String
   let amount: Amount
   let personal_amount: Amount?
+  var category_id: String?
   let account_id: String
   let destination_account_id, destination_currency, commitment_id: String?
   let destination_amount: Amount?
@@ -125,6 +128,13 @@ struct Dashboard: Sendable {
 }
 
 enum LocalDay {
+  /// Current time for today, local noon for an earlier day, and nil for a future one.
+  static func timestamp(_ date: Date, now: Date = .now) -> String? {
+    let day = ProductDraft.day(date), today = ProductDraft.day(now)
+    guard day <= today else { return nil }
+    return day == today ? now.ISO8601Format() : day + "T12:00:00-04:00"
+  }
+
   static func text(_ raw: String?, format: String = "d MMM") -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "es_DO")

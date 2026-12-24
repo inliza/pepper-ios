@@ -3,6 +3,7 @@ import SwiftUI
 struct CustodyRow: Decodable, Sendable {
   var party_id: String?
   let party_name: String?
+  let account_id: String?
   let account_name, currency, kind: String
   let amount: Amount
   var title: String { kind == "pending" ? "Por identificar" : party_name ?? "Por identificar" }
@@ -90,36 +91,6 @@ struct LedgerRow: View {
       Spacer(minLength: 0)
       Text(amount).monospacedDigit().bold()
     }.frame(minHeight: 46).padding(.vertical, 5).accessibilityElement(children: .combine)
-  }
-}
-struct ExpenseScreen: View {
-  let model: DashboardModel
-  var body: some View {
-    List {
-      if let data = model.data {
-        if let month = data.monthActivity {
-          let totals = Movement.expenseTotals(month)
-          Section("Total del mes") {
-            if totals.isEmpty { Text("Sin gastos este mes") }
-            ForEach(totals.keys.sorted(), id: \.self) { code in
-              LabeledContent(code, value: Amount(value: totals[code] ?? 0).text(code)).font(
-                .title3.bold())
-            }
-          }
-        } else {
-          Text("No se pudo calcular el total del mes.")
-        }
-        Section("Últimos gastos") {
-          if let expenses = data.expenses {
-            if expenses.isEmpty { Text("Sin gastos registrados") }
-            ForEach(expenses) { LedgerRow(item: $0, data: data, personal: true) }
-          } else {
-            Text("No se pudieron cargar los gastos.")
-          }
-        }
-      }
-      if let error = model.error { Text(error).foregroundStyle(Color.pepperError) }
-    }.navigationTitle("Gastos").refreshable { await model.reload() }
   }
 }
 struct AccountActivity: View {

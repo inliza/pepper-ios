@@ -1,50 +1,5 @@
 import SwiftUI
 
-struct PaymentRow: View {
-  let bill: Payment
-  var body: some View {
-    HStack {
-      Image(systemName: "calendar").foregroundStyle(Color.pepper).padding(10).background(
-        Color.pepperMint, in: Circle())
-      VStack(alignment: .leading) {
-        Text(bill.description).bold()
-        Text(
-          (bill.overdue ? "Vencido · " : "") + LocalDay.text(bill.due_date, format: "d MMM yyyy")
-        )
-        .foregroundStyle(bill.overdue ? Color.pepperError : .secondary).font(.caption)
-      }
-      Spacer()
-      Text(
-        (bill.remaining.value == 0 ? bill.paid ?? bill.amount ?? bill.remaining : bill.remaining)
-          .text(bill.currency)
-      ).bold()
-    }
-  }
-}
-
-struct PaymentsList: View {
-  let model: DashboardModel
-  @ViewBuilder func section(_ title: String, _ rows: [Payment]) -> some View {
-    if !rows.isEmpty { Section(title) { ForEach(rows) { PaymentRow(bill: $0) } } }
-  }
-  var body: some View {
-    List {
-      if let data = model.data {
-        let pending = data.payments.filter { $0.remaining.value > 0 }.sorted {
-          $0.due_date < $1.due_date
-        }
-        let paid = data.paidThisMonth()
-        section("Vencidos", pending.filter { $0.overdue })
-        section("Próximos", pending.filter { !$0.overdue })
-        section("Pagados este mes", paid)
-        if data.monthActivity == nil { Text("No se pudieron consultar los pagos del mes.") }
-        if pending.isEmpty && paid.isEmpty { Text("Sin compromisos pendientes") }
-      }
-      if let message = model.error { Text(message).foregroundStyle(Color.pepperError) }
-    }.navigationTitle("Compromisos").refreshable { await model.reload() }
-  }
-}
-
 struct ForecastView: View {
   let projection: Projection?
   var body: some View {

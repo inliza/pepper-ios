@@ -5,7 +5,9 @@ struct RecurringIncome: Decodable, Identifiable, Sendable {
   let id, description: String
   let amount: Amount
   let currency, frequency: String
-  let pay_day: Int
+  let pay_day: Int?
+  let weekday: Int?
+  let effective_on: String?
   let second_day: Int?
   let starts_on: String
   let ends_on, stopped_on: String?
@@ -14,14 +16,17 @@ struct RecurringIncome: Decodable, Identifiable, Sendable {
   init?(fields a: PottsFields, accountName: String?) {
     guard let title = a.str("description"), let value = a.number("amount"),
       let code = a.str("currency"), let cadence = a.str("frequency"),
-      let day = Int(a.str("pay_day") ?? ""), let start = a.str("starts_on")
+      let start = a.str("starts_on")
     else { return nil }
     id = a.str("id") ?? ""
     description = title
     amount = Amount(value: value)
     currency = code
     frequency = cadence
-    pay_day = day
+    pay_day = Int(a.str("pay_day") ?? "")
+    weekday = Int(a.str("weekday") ?? "")
+    effective_on = a.str("effective_on")
+    if cadence == "weekly" ? weekday == nil : pay_day == nil { return nil }
     second_day = Int(a.str("second_day") ?? "")
     starts_on = start
     ends_on = a.str("ends_on")
@@ -32,7 +37,13 @@ struct RecurringIncome: Decodable, Identifiable, Sendable {
   var days: [Int] {
     [pay_day, frequency == "semimonthly" ? second_day : nil].compactMap { $0 }.sorted()
   }
-  var cadence: String { frequency == "semimonthly" ? "Quincenal" : "Mensual" }
+  var cadence: String {
+    switch frequency {
+    case "weekly": return "Semanal"
+    case "semimonthly": return "Quincenal"
+    default: return "Mensual"
+    }
+  }
   var money: String { amount.text(currency) }
   var account: String { account_name ?? (account_id == nil ? "Sin indicar" : "Cuenta asociada") }
   func active(on today: String) -> Bool {
@@ -42,12 +53,19 @@ struct RecurringIncome: Decodable, Identifiable, Sendable {
     wallets.filter { $0.currency == currency && ["bank", "cash"].contains($0.kind) }
   }
   func upcoming(now: Date = Date()) -> [String] {
-    let start = max(ProductDraft.day(now), starts_on)
+    let start = max(ProductDraft.day(now), starts_on, effective_on ?? starts_on)
     guard active(on: start), let date = PottsDecision.date(start + "T12:00:00-04:00") else {
       return []
     }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = ProductDraft.zone
+    if frequency == "weekly", let weekday {
+      let startWeekday = (calendar.component(.weekday, from: date) + 5) % 7 + 1
+      let first = (weekday - startWeekday + 7) % 7
+      return (0..<3).compactMap { offset in
+        calendar.date(byAdding: .day, value: first + 7 * offset, to: date).map(ProductDraft.day)
+      }.filter { value in ends_on.map { value <= $0 } ?? true }
+    }
     guard let first = calendar.dateInterval(of: .month, for: date)?.start else { return [] }
     var result = [String]()
     // Four months cover three monthly payments even after this month's payday.

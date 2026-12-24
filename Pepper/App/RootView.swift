@@ -86,7 +86,7 @@ private struct DashboardTabs: View {
   var body: some View {
     TabView(selection: $tab) {
       NavigationStack(path: $path) {
-        AccountsList(model: model).navigationDestination(for: String.self) {
+        AccountsList(model: model, name: name).navigationDestination(for: String.self) {
           ProductDetail(model: model, key: $0)
         }
       }.floatingPotts(presented: presentedTab != nil, open: show)
@@ -106,7 +106,7 @@ private struct DashboardTabs: View {
           tabLabel("Ingresos", symbol: "arrow.down.circle")
         }
         .tag(PepperTab.incomes)
-      HomeView(name: name, logout: logout, model: model, incomes: incomes, jump: jump)
+      HomeView(name: name, logout: logout, model: model, jump: jump)
         .floatingPotts(presented: presentedTab != nil, open: show).tabItem {
           tabLabel("Inicio", symbol: "house")
         }.tag(PepperTab.home)
@@ -164,57 +164,5 @@ private struct DashboardTabs: View {
         }
       }
     }
-  }
-}
-
-struct IncomeScreen: View {
-  let store: IncomeStore
-  let model: DashboardModel
-  let ask: () -> Void
-  @State private var entry: EntryType?
-  var body: some View {
-    List {
-      Section {
-        NavigationLink(value: IncomeRoute.list) {
-          Label("Ingresos recurrentes", systemImage: "calendar.badge.clock").frame(minHeight: 44)
-        }
-        ForEach(store.items) { item in
-          NavigationLink(value: IncomeRoute.detail(item.id)) {
-            VStack(alignment: .leading, spacing: 5) {
-              LabeledContent(item.description, value: item.money).bold()
-              Text(item.cadence + " · " + item.account).font(.subheadline)
-              if let next = item.upcoming().first {
-                Text("Próximo cobro · " + LocalDay.text(next, format: "d MMM yyyy")).font(.footnote)
-                  .foregroundStyle(.secondary)
-              }
-            }.padding(.vertical, 5)
-          }
-        }
-        if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
-        if store.items.isEmpty && !store.loading && store.error == nil {
-          Text("Aún no tienes ingresos recurrentes.")
-          Button("Pedírselo a Potts", action: ask).frame(minHeight: 44)
-        }
-      }
-      Section("Últimos recibidos") {
-        if let data = model.data, let rows = data.received {
-          if rows.isEmpty { Text("Sin ingresos recibidos") }
-          ForEach(rows) { LedgerRow(item: $0, data: data, personal: true) }
-        } else if !model.loading {
-          Text("No se pudieron cargar los ingresos.")
-        }
-      }
-    }.navigationTitle("Ingresos")
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button {
-            entry = .income
-          } label: {
-            Image(systemName: "plus")
-          }.accessibilityLabel("Registrar ingreso")
-        }
-      }
-      .hidePotts(entry != nil).sheet(item: $entry) { EntryForm(model: model, type: $0) }.refreshable
-    { await model.reload() }
   }
 }

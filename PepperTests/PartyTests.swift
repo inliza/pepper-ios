@@ -6,9 +6,10 @@ private actor Writer: PartyWriter {
   private(set) var names: [String] = []
   let failure: (any Error)?
   init(_ failure: (any Error)? = nil) { self.failure = failure }
-  func createParty(_ name: String) async throws {
+  func createParty(_ name: String) async throws -> Party {
     names.append(name)
     if let failure { throw failure }
+    return Party(id: "1", name: name, active: true)
   }
 }
 
@@ -25,7 +26,7 @@ final class PartyTests: XCTestCase {
     }
     draft.name = "  Consultorio   de Lourdes "
     let saved = await draft.save(to: api)
-    XCTAssertEqual(saved, "Consultorio de Lourdes")
+    XCTAssertEqual(saved?.name, "Consultorio de Lourdes")
     let names = await api.names
     XCTAssertEqual(names, ["Consultorio de Lourdes"])
   }
@@ -47,20 +48,32 @@ final class PartyTests: XCTestCase {
     }
   }
 
-  func testOnlyActivePartiesWithoutMoneyAreIdle() throws {
+  func testBalancesGroupByPartyCurrencyAndAccount() throws {
     let rows = try JSONDecoder().decode(
       [CustodyRow].self,
       from: Data(
         """
-        [{"party_id":"1","party_name":"Consultorio","account_name":"BHD","currency":"DOP","kind":"third_party","amount":"5000.00"},
-        {"party_id":null,"party_name":null,"account_name":"BHD","currency":"DOP","kind":"pending","amount":"10.00"}]
+        [
+          {"party_id":"1","account_id":"a","account_name":"BHD","currency":"DOP","kind":"third_party","amount":"30.10"},
+          {"party_id":"1","account_id":"a","account_name":"BHD","currency":"DOP","kind":"third_party","amount":"20.20"},
+          {"party_id":"1","account_id":"b","account_name":"BHD","currency":"DOP","kind":"third_party","amount":"10.00"},
+          {"party_id":"1","account_id":"a","account_name":"BHD","currency":"USD","kind":"third_party","amount":"5.00"},
+          {"party_id":"2","account_id":"a","account_name":"BHD","currency":"DOP","kind":"third_party","amount":"0.00"},
+          {"party_id":null,"account_id":"a","account_name":"BHD","currency":"DOP","kind":"pending","amount":"10.00"}
+        ]
         """.utf8))
     let parties = [
       Party(id: "1", name: "Consultorio", active: true),
       Party(id: "2", name: "Lourdes", active: true),
       Party(id: "3", name: "Antiguo", active: false),
     ]
-    XCTAssertEqual(Dashboard(custody: rows, parties: parties).idleParties.map(\.name), ["Lourdes"])
-    XCTAssertEqual(Dashboard(custody: rows).idleParties.count, 0)
+    let groups = Dashboard(custody: rows, parties: parties).partyMoneyGroups
+    XCTAssertEqual(groups.map(\.name), ["Consultorio", "Lourdes", "Por identificar"])
+    let balances = try XCTUnwrap(groups.first).balances
+    XCTAssertEqual(balances.map(\.id.account), ["a", "b", "a"])
+    XCTAssertEqual(balances.map(\.id.currency), ["DOP", "DOP", "USD"])
+    XCTAssertEqual(balances.map(\.amount.value), [Decimal(string: "50.30")!, 10, 5])
+    XCTAssertTrue(try XCTUnwrap(groups.first { $0.id == .party("2") }).balances.isEmpty)
+    XCTAssertEqual(groups.first { $0.id == .unidentified }?.balances.first?.amount.value, 10)
   }
 }

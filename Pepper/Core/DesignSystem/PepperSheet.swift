@@ -7,6 +7,8 @@ struct PepperSheet<Content: View>: View {
   var disabled = false
   var message: String? = nil
   var submit: () -> Void = {}
+  /// Secondary actions, shown opposite the close button.
+  var menu: AnyView? = nil
   @ViewBuilder var content: () -> Content
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var mode
@@ -21,10 +23,13 @@ struct PepperSheet<Content: View>: View {
           } label: {
             Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
           }.accessibilityLabel("Cerrar").foregroundStyle(Color.ink)
-        }.padding(.top, 18)
+        }
+        .overlay(alignment: .trailing) { menu }.padding(.top, 18)
       ScrollView {
-        VStack(spacing: 0) { content() }.padding(.vertical, 14)
-      }.scrollDismissesKeyboard(.interactively)
+        VStack(spacing: 0) { content() }.padding(.vertical, 14).padding(.horizontal, 24)
+      }
+      // Scroll edge to edge so controls that draw past their frame, such as switches, are not clipped.
+      .scrollDismissesKeyboard(.interactively).padding(.horizontal, -24)
       if let message {
         Text(message).foregroundStyle(Color.pepperError).font(.footnote).padding(.vertical, 8)
       }
@@ -72,13 +77,15 @@ struct PepperAmount: View {
   let label: String
   let currency: String
   @Binding var amount: String
+  /// Selects a suggested amount when tapped, so typing replaces it.
+  var suggested = false
   var body: some View {
     VStack(spacing: 4) {
       Text(label).font(.subheadline).foregroundStyle(Color.welcomeCaption)
       HStack(spacing: 5) {
         Text(currency == "DOP" ? "RD$" : currency == "USD" ? "US$" : currency)
           .font(.title2.bold()).foregroundStyle(Color.welcomeCaption)
-        PepperNumericField(text: $amount, title: label, large: true)
+        PepperNumericField(text: $amount, title: label, large: true, suggested: suggested)
       }
     }.frame(maxWidth: .infinity).padding(.top, 8)
   }
@@ -89,6 +96,7 @@ struct PepperNumericField: View {
   let title: String
   var rate = false
   var large = false
+  var suggested = false
   @FocusState private var editing: Bool
   private var display: String {
     guard !editing, !rate, let raw = ProductDraft.decimal(text),
@@ -106,6 +114,13 @@ struct PepperNumericField: View {
         TextField(placeholder, text: Binding(get: { display }, set: { text = $0 }))
           .focused($editing).keyboardType(.decimalPad).accessibilityLabel(title)
           .multilineTextAlignment(large ? .center : .trailing)
+          .onReceive(
+            NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)
+          ) { note in
+            guard suggested, let field = note.object as? UITextField else { return }
+            // Focus, and the raw text it shows, settle on the next turn.
+            Task { @MainActor in if editing { field.selectAll(nil) } }
+          }
       }
       .font(large ? .system(size: 48, weight: .bold, design: .rounded) : .body.weight(.semibold))
       .padding(.horizontal, 2)
