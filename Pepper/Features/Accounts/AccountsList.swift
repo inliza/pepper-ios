@@ -132,8 +132,8 @@ struct AccountsList: View {
             toggleWallet()
           } label: {
             VStack(spacing: -70) {
-              ForEach(Array(rows.prefix(3).enumerated()), id: \.element.key) { index, account in
-                accountCard(account, index: index, compact: index < min(rows.count, 3) - 1)
+              ForEach(Array(rows.enumerated()), id: \.element.key) { index, account in
+                accountCard(account, index: index, compact: index < rows.count - 1)
               }
             }
           }.buttonStyle(.plain)
