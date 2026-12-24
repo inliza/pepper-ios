@@ -25,7 +25,7 @@
         status = "API disponible · Se siguen mostrando datos de ejemplo."
       } catch {
         failed = true
-        status = "No se pudo verificar Pepper en el puerto 3000."
+        status = "No se pudo verificar Popps en el puerto 3000."
       }
     }
   }

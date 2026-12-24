@@ -69,7 +69,7 @@ struct HomeView: View {
   private var header: some View {
     HStack {
       Image("PepperLogo").resizable().scaledToFit().frame(width: 110, alignment: .leading)
-        .accessibilityLabel("Pepper").accessibilityAddTraits(.isHeader)
+        .accessibilityLabel("Popps").accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("homePepperLogo")
       Spacer()
       Button {
@@ -289,7 +289,7 @@ struct HomeView: View {
       Text(name.isEmpty ? "Google" : name).font(.title2.bold()).padding()
       Button("Cerrar sesión", role: .destructive) { confirmLogout = true }.padding()
         .confirmationDialog(
-          "¿Cerrar la sesión de Pepper?", isPresented: $confirmLogout, titleVisibility: .visible
+          "¿Cerrar la sesión de Popps?", isPresented: $confirmLogout, titleVisibility: .visible
         ) {
           Button("Sí, cerrar sesión", role: .destructive, action: logout)
           Button("Cancelar", role: .cancel) {}

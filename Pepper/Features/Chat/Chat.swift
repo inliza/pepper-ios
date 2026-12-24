@@ -246,7 +246,7 @@ struct PottsView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 4) {
         PottsFace(thinking: chat.hasError, still: true)
-        Text("Potts").bold().foregroundStyle(Color.pepper)
+        Text("Pepper").bold().foregroundStyle(Color.pepper)
       }
       content()
     }.frame(maxWidth: .infinity, alignment: .leading).padding(20).background(
@@ -304,7 +304,7 @@ struct PottsView: View {
     VStack(spacing: 12) {
       HStack(spacing: 4) {
         PottsFace(thinking: chat.thinking, still: chat.hasError && !chat.busy)
-        Text("Potts").font(.title.bold())
+        Text("Pepper").font(.title.bold())
         Spacer()
         Button {
           history = true
@@ -321,7 +321,7 @@ struct PottsView: View {
           dismiss()
         } label: {
           Image(systemName: "xmark").frame(width: 44, height: 44)
-        }.accessibilityLabel("Cerrar Potts")
+        }.accessibilityLabel("Cerrar Pepper")
       }.padding(.horizontal, 16).padding(.top, 14)
       ScrollViewReader { proxy in
         ScrollView {
@@ -384,7 +384,7 @@ struct PottsView: View {
       }
       if chat.input.utf16.count > 1000 { Text("Máximo 1,000 caracteres").font(.caption) }
       HStack {
-        TextField("Escribe a Potts", text: $chat.draft, axis: .vertical).lineLimit(1...5)
+        TextField("Escribe a Pepper", text: $chat.draft, axis: .vertical).lineLimit(1...5)
           .focused($focused).disabled(chat.busy)
         Button {
           focused = false

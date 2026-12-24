@@ -10,7 +10,7 @@ struct OfflineView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     PepperLogo(width: 136)
-                    Text("No pudimos conectar con Pepper")
+                    Text("No pudimos conectar con Popps")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Color.ink)
                     Text("Tu sesión sigue guardada. Revisa tu conexión e inténtalo de nuevo.")

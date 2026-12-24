@@ -66,7 +66,7 @@ struct IncomesList: View {
             Image(systemName: "calendar.badge.plus").font(.largeTitle).foregroundStyle(Color.pepper)
               .accessibilityHidden(true)
             Text("Aún no tienes ingresos recurrentes.").font(.headline)
-            Button("Pedírselo a Potts", action: ask).buttonStyle(PepperPrimaryButton())
+            Button("Pedírselo a Pepper", action: ask).buttonStyle(PepperPrimaryButton())
           }.padding(20).background(.background, in: RoundedRectangle(cornerRadius: 24))
         }
         ForEach(store.items) { item in

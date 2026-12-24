@@ -244,7 +244,7 @@ struct RecurringExpenseEditor: View {
       if rule.purpose != "savings" {
         Toggle("Monto variable", isOn: $variable).frame(minHeight: 48)
         if variable {
-          Text("Pepper estima el pago con las últimas facturas confirmadas, si las hay.")
+          Text("Popps estima el pago con las últimas facturas confirmadas, si las hay.")
             .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.bottom, 6)
         }
       }

@@ -148,8 +148,8 @@ struct CommitmentEditor: View {
       if draft.cadence != nil { recurringFields }
       Text(
         draft.savings
-          ? "Pepper lo reserva en tu plan. No mueve dinero en tu banco."
-          : "Pepper lo suma a lo que tienes por pagar. No realiza el pago."
+          ? "Popps lo reserva en tu plan. No mueve dinero en tu banco."
+          : "Popps lo suma a lo que tienes por pagar. No realiza el pago."
       )
       .font(.footnote).foregroundStyle(Color.welcomeCaption)
       .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)

@@ -83,7 +83,7 @@ struct IncomeScreen: View {
         }.buttonStyle(.plain)
         if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
         if store.items.isEmpty && !store.loading && store.error == nil {
-          Button("Programar con Potts", action: ask).frame(minHeight: 44)
+          Button("Programar con Pepper", action: ask).frame(minHeight: 44)
         }
       }.padding(20)
     }

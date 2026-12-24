@@ -6,11 +6,11 @@
   "images": [
     {
       "idiom": "universal",
-      "filename": "pepper-simbolo.svg"
+      "filename": "popps-simbolo.svg"
     },
     {
       "idiom": "universal",
-      "filename": "pepper-simbolo-oscuro.svg",
+      "filename": "popps-simbolo-oscuro.svg",
       "appearances": [
         {
           "appearance": "luminosity",

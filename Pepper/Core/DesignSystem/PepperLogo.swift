@@ -9,7 +9,7 @@ struct PepperLogo: View {
                 Image("PepperLogo").resizable().scaledToFit()
                     .frame(width: width)
                     .padding(width * 0.13)
-                    .accessibilityLabel("Pepper")
+                    .accessibilityLabel("Popps")
             }
             PepperSymbol(size: min(width, 48))
         }
@@ -23,6 +23,6 @@ struct PepperSymbol: View {
         Image("PepperSymbol").resizable().scaledToFit()
             .frame(width: size, height: size)
             .padding(size * 0.6)
-            .accessibilityLabel("Pepper")
+            .accessibilityLabel("Popps")
     }
 }

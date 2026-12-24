@@ -316,7 +316,7 @@ private struct CommitmentPaymentSheet: View {
       }
       .padding(12).background(Color.pepperChartSurface, in: RoundedRectangle(cornerRadius: 24))
       .padding(.top, 12).disabled(payload == nil)
-      Text("Pepper registra el pago en tu historial.")
+      Text("Popps registra el pago en tu historial.")
         .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.top, 9)
     }
     .onAppear {

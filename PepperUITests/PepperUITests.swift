@@ -35,7 +35,7 @@ final class PepperUITests: XCTestCase {
       }
       XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
       XCTAssertFalse(app.staticTexts["Tipo"].exists)
-      XCTAssertFalse(app.buttons["Abrir Potts"].isHittable)
+      XCTAssertFalse(app.buttons["Abrir Pepper"].isHittable)
       XCTAssertEqual(app.staticTexts["Institución"].exists, label != "Efectivo")
       XCTAssertEqual(app.staticTexts["Día de corte"].exists, label == "Tarjeta de crédito")
       XCTAssertEqual(app.staticTexts["Monto original"].exists, label == "Préstamo")
@@ -45,14 +45,14 @@ final class PepperUITests: XCTestCase {
       add(shot)
       app.buttons["Cerrar"].firstMatch.tap()
     }
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
-    app.buttons["Abrir Potts"].tap()
-    XCTAssertTrue(app.staticTexts["Potts"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
+    app.buttons["Abrir Pepper"].tap()
+    XCTAssertTrue(app.staticTexts["Pepper"].waitForExistence(timeout: 5))
     app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "mis saldos")).firstMatch.tap()
     XCTAssertTrue(app.buttons["Enviar"].isEnabled)
     app.buttons["Nueva conversación"].tap()
     XCTAssertFalse(app.buttons["Enviar"].isEnabled)
-    app.buttons["Cerrar Potts"].tap()
+    app.buttons["Cerrar Pepper"].tap()
     app.tabBars.buttons["Gastos"].tap()
     XCTAssertTrue(app.navigationBars["Gastos"].waitForExistence(timeout: 5))
     app.tabBars.buttons["Inicio"].tap()
@@ -86,9 +86,9 @@ extension PepperUITests {
       #"[{"id":"a","name":"Casa","currency":"DOP","kind":"bank","balance":"500"},{"id":"a","name":"Casa","currency":"USD","kind":"bank","balance":"300","personal_balance":"300"}]"#
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 8))
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
-    app.buttons["Abrir Potts"].tap()
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
+    app.buttons["Abrir Pepper"].tap()
     let composer = app.textViews.firstMatch
     if composer.exists {
       composer.tap()
@@ -116,15 +116,15 @@ extension PepperUITests {
     let view = app.buttons["Ver cuenta, Casa"]
     XCTAssertTrue(view.waitForExistence(timeout: 6))
     let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = "Resultado Potts"
+    shot.name = "Resultado Pepper"
     shot.lifetime = .keepAlways
     add(shot)
     view.tap()
     XCTAssertTrue(app.navigationBars["Detalle"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["US$300"].exists)
     app.tabBars.buttons["Gastos"].tap()
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
-    app.buttons["Abrir Potts"].tap()
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
+    app.buttons["Abrir Pepper"].tap()
     XCTAssertTrue(view.waitForExistence(timeout: 5))
   }
 }
@@ -153,9 +153,9 @@ extension PepperUITests {
       """
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 8))
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
-    app.buttons["Abrir Potts"].tap()
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
+    app.buttons["Abrir Pepper"].tap()
     let field =
       app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
     field.tap()
@@ -197,8 +197,9 @@ extension PepperUITests {
     if app.buttons["Cancelar"].exists {
       app.buttons["Cancelar"].tap()
     } else {
-      // Outside the popover, which covers the lower part of the screen.
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+      // Outside the popover, in the half of the screen that it leaves free.
+      let above = app.buttons["Detener ingreso"].frame.midY < app.frame.midY
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.75 : 0.2)).tap()
     }
     XCTAssertTrue(app.buttons["Detener ingreso"].waitForNonExistence(timeout: 5))
     options.tap()
@@ -212,8 +213,8 @@ extension PepperUITests {
     app.buttons["Cerrar"].tap()
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Ingresos recurrentes"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
-    app.buttons["Abrir Potts"].tap()
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
+    app.buttons["Abrir Pepper"].tap()
     XCTAssertTrue(app.buttons["Ver ingreso"].waitForExistence(timeout: 5))
   }
 }
@@ -224,18 +225,18 @@ extension PepperUITests {
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    let launcher = app.buttons["Abrir Potts"]
+    let launcher = app.buttons["Abrir Pepper"]
     XCTAssertTrue(launcher.waitForExistence(timeout: 10))
     XCTAssertTrue(app.tabBars.buttons["Inicio"].isSelected)
     XCTAssertGreaterThanOrEqual(launcher.frame.height, 58)
     launcher.tap()
-    XCTAssertTrue(app.buttons["Cerrar Potts"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["Cerrar Pepper"].waitForExistence(timeout: 6))
     XCTAssertTrue(app.buttons["¿Cómo voy este mes?"].waitForExistence(timeout: 5))
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = "Chat compacto"
     shot.lifetime = .keepAlways
     add(shot)
-    app.buttons["Cerrar Potts"].tap()
+    app.buttons["Cerrar Pepper"].tap()
     XCTAssertTrue(launcher.waitForExistence(timeout: 5))
   }
 }
@@ -286,7 +287,7 @@ extension PepperUITests {
     XCTAssertTrue(name.waitForExistence(timeout: 5))
     let save = app.buttons["Agregar tercero"]
     XCTAssertFalse(save.isEnabled)
-    XCTAssertFalse(app.buttons["Abrir Potts"].isHittable)
+    XCTAssertFalse(app.buttons["Abrir Pepper"].isHittable)
     name.tap()
     name.typeText("Consultorio")
     XCTAssertTrue(save.isEnabled)
@@ -294,7 +295,7 @@ extension PepperUITests {
     XCTAssertTrue(app.staticTexts["Listo, Lizardo. Consultorio está agregado."].waitForExistence(timeout: 6))
     XCTAssertTrue(app.staticTexts["Consultorio"].waitForExistence(timeout: 6))
     XCTAssertTrue(app.staticTexts["Sin dinero guardado"].exists)
-    XCTAssertTrue(app.buttons["Abrir Potts"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
   }
 }
 

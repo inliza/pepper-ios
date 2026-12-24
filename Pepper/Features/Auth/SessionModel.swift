@@ -103,7 +103,7 @@ final class SessionModel {
     func login() async {
         guard !busy else { return }
         guard provider.configured else {
-            message = "Falta configurar el ID de cliente de Google para iOS en esta versión de Pepper."
+            message = "Falta configurar el ID de cliente de Google para iOS en esta versión de Popps."
             return
         }
         busy = true
@@ -117,7 +117,7 @@ final class SessionModel {
             message = "No pudimos validar tu cuenta de Google. Inténtalo de nuevo."
         } catch is URLError {
             provider.logout()
-            message = "No pudimos conectar con Pepper. Revisa la conexión y el servidor."
+            message = "No pudimos conectar con Popps. Revisa la conexión y el servidor."
         } catch {
             provider.logout()
             message = "No pudimos iniciar sesión con Google. Revisa tu conexión e inténtalo de nuevo."

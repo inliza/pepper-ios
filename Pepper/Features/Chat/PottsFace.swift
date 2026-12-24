@@ -6,39 +6,53 @@ struct PottsFace: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @Environment(\.scenePhase) private var phase
   var body: some View {
-    ZStack {
-      if !thinking {
-        Image("potts-guino").resizable().scaledToFit()
-      } else if reduced || still || phase != .active {
-        Image("potts-pensando").resizable().scaledToFit()
+    Group {
+      if !thinking || reduced || still || phase != .active {
+        Image("pepper-asistente").resizable().scaledToFit()
       } else {
+        // The coin bounces on the pepper.
         TimelineView(.animation(minimumInterval: 1 / 60)) { time in
           Canvas { context, size in
             let scale = min(size.width, size.height) / 100
             context.scaleBy(x: scale, y: scale)
-            var face = Path()
-            face.move(to: CGPoint(x: 33, y: 34))
-            face.addLine(to: CGPoint(x: 33, y: 44))
+            context.translateBy(x: -4.3, y: 3.2)
+            let body = Path { path in
+              path.move(to: CGPoint(x: 28, y: 38))
+              path.addArc(
+                center: CGPoint(x: 36, y: 38), radius: 8, startAngle: .degrees(180),
+                endAngle: .degrees(360), clockwise: false)
+              path.addLine(to: CGPoint(x: 44, y: 50))
+              path.addCurve(
+                to: CGPoint(x: 57, y: 63), control1: CGPoint(x: 44, y: 59),
+                control2: CGPoint(x: 49, y: 63))
+              path.addCurve(
+                to: CGPoint(x: 80.5, y: 48), control1: CGPoint(x: 66, y: 63),
+                control2: CGPoint(x: 73, y: 58))
+              path.addCurve(
+                to: CGPoint(x: 50, y: 79), control1: CGPoint(x: 77, y: 68),
+                control2: CGPoint(x: 67, y: 79))
+              path.addCurve(
+                to: CGPoint(x: 28, y: 57), control1: CGPoint(x: 37, y: 79),
+                control2: CGPoint(x: 28, y: 71))
+              path.closeSubpath()
+            }
+            context.fill(body, with: .color(.pepper))
             context.stroke(
-              face, with: .color(.pepper), style: StrokeStyle(lineWidth: 10.5, lineCap: .round))
-            var mouth = Path()
-            mouth.move(to: CGPoint(x: 38, y: 67))
-            mouth.addCurve(
-              to: CGPoint(x: 61, y: 67), control1: CGPoint(x: 44, y: 73),
-              control2: CGPoint(x: 54, y: 73))
+              body, with: .color(.pepper), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+            let stem = Path { path in
+              path.move(to: CGPoint(x: 36, y: 31))
+              path.addCurve(
+                to: CGPoint(x: 43, y: 16), control1: CGPoint(x: 36, y: 23),
+                control2: CGPoint(x: 38, y: 19))
+            }
             context.stroke(
-              mouth, with: .color(.pepper), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+              stem, with: .color(.pepper), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            let turn =
+              time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
+            let y = 40 - 20 * sin(turn * .pi)
             context.fill(
-              Path(ellipseIn: CGRect(x: 56.5, y: 31.5, width: 15, height: 15)),
-              with: .color(Color(red: 245 / 255, green: 184 / 255, blue: 61 / 255)))
-            let angle =
-              time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) * 300
-            var ring = Path()
-            ring.addArc(
-              center: CGPoint(x: 64, y: 39), radius: 14.5, startAngle: .degrees(angle - 90),
-              endAngle: .degrees(angle + 180), clockwise: false)
-            context.stroke(
-              ring, with: .color(.pepper), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+              Path(ellipseIn: CGRect(x: 53, y: y - 11, width: 22, height: 22)),
+              with: .color(.pepperGold))
           }
         }
       }
@@ -78,10 +92,10 @@ private struct PottsLauncher: ViewModifier {
           HStack {
             Spacer()
             Button(action: open) {
-              Image("potts-guino-blanco").resizable().scaledToFit().frame(width: 50, height: 50)
+              Image("pepper-asistente-blanco").resizable().scaledToFit().frame(width: 50, height: 50)
                 .frame(width: 58, height: 58).background(Color.pepperGreen, in: Circle())
                 .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
-            }.buttonStyle(.plain).accessibilityLabel("Abrir Potts").padding(.trailing, 20).padding(
+            }.buttonStyle(.plain).accessibilityLabel("Abrir Pepper").padding(.trailing, 20).padding(
               .vertical, 10)
           }
         }

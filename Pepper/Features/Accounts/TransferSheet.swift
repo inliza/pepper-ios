@@ -142,7 +142,7 @@ struct TransferSheet: View {
       if reservesSavings {
         note("Si es un ahorro programado, regístralo desde Compromisos.")
       }
-      note("Pepper lo registra en tu historial. No mueve dinero en tu banco.")
+      note("Popps lo registra en tu historial. No mueve dinero en tu banco.")
     }
     .environment(\.timeZone, ProductDraft.zone).environment(\.locale, Locale(identifier: "es_DO"))
     .onAppear(perform: chooseOnlyTarget)
