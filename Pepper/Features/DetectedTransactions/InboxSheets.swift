@@ -60,13 +60,13 @@ struct AlertReviewSheet: View {
   {
     HStack {
       VStack(alignment: .leading, spacing: 2) {
-        Text(name).fontWeight(.semibold)
+        Text(name)
         Text([source, date.map { BankAlert.date($0) }]
           .compactMap { $0 }.joined(separator: " · "))
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
       }
       Spacer(minLength: 6)
-      if let amount { Text(amount).font(.subheadline.bold()).monospacedDigit() }
+      if let amount { Text(amount).monospacedDigit() }
     }
     .padding(12).background(Color.pepperSand, in: RoundedRectangle(cornerRadius: 14))
     .padding(.top, 8)

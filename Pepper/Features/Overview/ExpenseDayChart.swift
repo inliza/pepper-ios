@@ -7,7 +7,8 @@ struct ExpenseDayChart: View {
   let currency: String
   let expenses: [Movement]?
   let failed: Bool
-  let art: ExpenseArt
+  /// The largest purchase of the day and its category.
+  let top: (name: String, category: String?)?
   let choose: (Date) -> Void
   let previous: () -> Void
   let next: () -> Void
@@ -41,7 +42,7 @@ struct ExpenseDayChart: View {
           }
         }
         Spacer(minLength: 0)
-        ExpenseIllustration(art: art, size: 78)
+        ConceptIcon(name: top?.name ?? "dinero", category: top?.category, size: 78, plain: true)
           .contentTransition(.opacity)
       }
       GeometryReader { geometry in
@@ -60,7 +61,7 @@ struct ExpenseDayChart: View {
                 Text(LocalDay.text(key, format: "EEEEE"))
                   .font(.caption).foregroundStyle(Color.welcomeCaption)
                 Text(LocalDay.text(key, format: "d"))
-                  .font(.subheadline.bold())
+                  .font(.subheadline)
                   .frame(width: 28, height: 28)
                   .foregroundStyle(i == index ? Color.black : Color.ink)
                   .background(i == index ? Color.pepperGold : Color.clear, in: Circle())

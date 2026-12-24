@@ -30,7 +30,7 @@ struct InstitutionEditor: View {
           saving = false
         }
       }.disabled(saving || institution.isEmpty || digits.wholeMatch(of: /[0-9]{4}/) == nil)
-    }.hidePotts().navigationTitle(account.name).onAppear {
+    }.pepperList().hidePotts().navigationTitle(account.name).onAppear {
       institution = account.institution_id ?? ""
       digits = account.last_four_digits ?? ""
     }

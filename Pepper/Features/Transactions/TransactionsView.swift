@@ -28,7 +28,7 @@ struct TransactionsView: View {
                 .accessibilityHidden(true)
               Text(item.title)
               Spacer()
-              Text((all ? "" : "−") + item.expense.formatted).bold().monospacedDigit()
+              Text((all ? "" : "−") + item.expense.formatted).monospacedDigit()
             }.foregroundStyle(Color.ink)
           }
           if model.failed {
@@ -37,7 +37,7 @@ struct TransactionsView: View {
           }
         }
       }
-      .navigationTitle(all ? "Movimientos" : "Gastos")
+      .pepperList().navigationTitle(all ? "Movimientos" : "Gastos")
       .task { await model.load() }
     }
   }

@@ -160,7 +160,7 @@ struct PartyMoney: View {
       if !groups.isEmpty {
         VStack(alignment: .leading, spacing: 12) {
           VStack(alignment: .leading, spacing: 4) {
-            Text("Dinero de terceros").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            SectionTitle("Dinero de terceros")
             Text("Está en tu cuenta, pero no es tuyo.")
               .font(.subheadline).foregroundStyle(Color.welcomeCaption)
           }
@@ -169,13 +169,13 @@ struct PartyMoney: View {
               HomeIllustration(asset: "PepperTab-person", size: 44)
                 .background(Color.pepperSand, in: RoundedRectangle(cornerRadius: 14))
               VStack(alignment: .leading, spacing: 5) {
-                Text(group.name).font(.headline)
+                Text(group.name)
                 if group.balances.isEmpty {
                   Text("Sin dinero guardado").font(.subheadline).foregroundStyle(Color.welcomeCaption)
                 }
                 ForEach(group.balances) { balance in
                   LabeledContent(balance.accountName) {
-                    Text(balance.amount.text(balance.id.currency)).bold().foregroundStyle(Color.ink)
+                    Text(balance.amount.text(balance.id.currency)).foregroundStyle(Color.ink)
                   }.font(.subheadline)
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)

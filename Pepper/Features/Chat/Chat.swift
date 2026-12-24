@@ -241,7 +241,7 @@ struct PottsView: View {
   let name: String
   let navigate: (PottsDestination) -> Void
   @Environment(\.colorScheme) var scheme
-  var surface: Color { scheme == .dark ? Color(red: 0.08, green: 0.23, blue: 0.19) : .white }
+  var surface: Color { scheme == .dark ? .pepperMint : .white }
   func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 4) {
@@ -269,7 +269,7 @@ struct PottsView: View {
                 Text(
                   item.name + (item.last_four_digits.map { " · " + $0 } ?? "") + " · "
                     + item.currency
-                ).font(.subheadline.bold()).foregroundStyle(Color.pepper).padding(12).frame(
+                ).font(.subheadline).foregroundStyle(Color.pepper).padding(12).frame(
                   maxWidth: .infinity, minHeight: 44
                 ).overlay(Capsule().stroke(Color.pepper.opacity(0.28)))
               }.disabled(chat.busy)
@@ -280,7 +280,7 @@ struct PottsView: View {
                 chat.draft = "ninguna"
                 Task { await chat.send(dashboard.repository) }
               } label: {
-                Text("Ninguna en específico").font(.subheadline.bold()).foregroundStyle(
+                Text("Ninguna en específico").font(.subheadline).foregroundStyle(
                   Color.pepper
                 ).padding(12).frame(maxWidth: .infinity, minHeight: 44).overlay(
                   Capsule().stroke(Color.pepper.opacity(0.28)))

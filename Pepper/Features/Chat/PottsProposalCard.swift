@@ -131,7 +131,7 @@ struct PottsProposalCard: View {
   }
   static let questions = [
     "reconcile_balance": "¿Actualizamos este saldo?", "reconcile_card": "¿Actualizamos esta deuda?",
-    "create_commitment": "¿Programamos este compromiso?",
+    "create_commitment": "¿Programamos este pago?",
     "recurring_expense": "¿Programamos este gasto?",
   ]
   @ViewBuilder func line(_ row: PottsRow, editable: Bool) -> some View {
@@ -147,7 +147,7 @@ struct PottsProposalCard: View {
         layout {
           Text(row.label).foregroundStyle(.secondary)
           Spacer(minLength: 0)
-          Text(row.value).fontWeight(.semibold)
+          Text(row.value)
           if editable {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
           }
@@ -162,7 +162,7 @@ struct PottsProposalCard: View {
   @ViewBuilder func editor(_ row: PottsRow, _ field: PottsEdit, _ p: PottsDecision) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text(row.label).bold()
+        Text(row.label)
         if saving { ProgressView() }
       }
       Group {

@@ -254,9 +254,9 @@ struct WelcomeStage: View, Animatable {
 
   private func wallet(_ presence: Double) -> some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text("Disponible").font(.system(size: 14, weight: .medium, design: .rounded)).opacity(0.85)
+      Text("Disponible").font(.system(size: 14, weight: .medium)).opacity(0.85)
       Text(amount(48_200 * ease(presence)))
-        .font(.system(size: 29, weight: .bold, design: .rounded)).monospacedDigit()
+        .font(.system(size: 29, weight: .bold)).monospacedDigit()
       Spacer(minLength: 0)
       HStack(spacing: 9) {
         Capsule().fill(Color.white.opacity(0.9)).frame(width: 78 * ease(presence))
@@ -286,11 +286,11 @@ struct WelcomeStage: View, Animatable {
         Image("PepperExpense-" + rows[index].0).resizable().scaledToFit()
           .frame(width: 44, height: 44).position(x: 64, y: y)
         HStack(alignment: .firstTextBaseline) {
-          Text(rows[index].1).font(.system(size: 15, weight: .semibold, design: .rounded))
+          Text(rows[index].1).font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Color.ink)
           Spacer(minLength: 0)
           Text("Quedan " + rows[index].2)
-            .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
+            .font(.system(size: 12, weight: .medium)).monospacedDigit()
             .foregroundStyle(Color.welcomeCaption)
         }.lineLimit(1).frame(width: 176).position(x: 188, y: y - 13)
         Capsule().fill(Color.pepperMintStrong).frame(width: 176, height: 12)
@@ -309,9 +309,9 @@ struct WelcomeStage: View, Animatable {
         .frame(width: 184, height: 112).position(x: 160, y: 244)
       HStack(spacing: 10) {
         VStack(alignment: .leading, spacing: 2) {
-          Text("Supermercado").font(.system(size: 13, weight: .medium, design: .rounded))
+          Text("Supermercado").font(.system(size: 13, weight: .medium))
             .foregroundStyle(Color.welcomeCaption)
-          Text("RD$1,250").font(.system(size: 20, weight: .bold, design: .rounded))
+          Text("RD$1,250").font(.system(size: 20, weight: .bold))
             .foregroundStyle(Color.ink)
         }
         Spacer(minLength: 0)
@@ -328,7 +328,7 @@ struct WelcomeStage: View, Animatable {
     let talk = ease((presence - 0.6) / 0.4)
     return ZStack {
       PepperChile().frame(width: 190, height: 190).position(x: 160, y: 217)
-      Text("¿Me alcanza?").font(.system(size: 15, weight: .semibold, design: .rounded))
+      Text("¿Me alcanza?").font(.system(size: 15, weight: .semibold))
         .foregroundStyle(Color.ink).padding(.horizontal, 15).padding(.vertical, 10)
         .background(
           Color.pepperMintStrong,
@@ -350,9 +350,9 @@ struct WelcomeStage: View, Animatable {
         .rotationEffect(.degrees(-90))
       VStack(spacing: 0) {
         Text("\(Int((part * 100).rounded()))%")
-          .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+          .font(.system(size: 34, weight: .bold)).monospacedDigit()
           .foregroundStyle(Color.ink)
-        Text("Tu viaje").font(.system(size: 13, weight: .medium, design: .rounded))
+        Text("Tu viaje").font(.system(size: 13, weight: .medium))
           .foregroundStyle(Color.welcomeCaption)
       }
     }

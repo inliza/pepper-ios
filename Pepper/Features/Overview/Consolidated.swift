@@ -110,7 +110,7 @@ struct RateSheet: View {
       }.frame(maxWidth: .infinity).padding(.vertical, 12)
       if let estimate {
         LabeledContent("Tu total estimado", value: "≈ " + estimate.text("DOP"))
-          .font(.body.weight(.semibold)).frame(minHeight: 48)
+          .frame(minHeight: 48)
       }
       Text("Solo sirve para estimar tu total en pesos. No cambia tus saldos y tu banco puede darte otra tasa.")
         .font(.footnote).foregroundStyle(Color.welcomeCaption)

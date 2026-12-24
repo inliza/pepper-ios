@@ -94,20 +94,26 @@ struct CommitmentEditor: View {
 
   init(
     model: DashboardModel, cadence: ExpenseCadence? = nil, currency: String? = nil,
+    savings: Bool = false,
     saved: @escaping (String) async -> Void
   ) {
     self.model = model
     self.saved = saved
     let code = currency ?? model.currency
     _draft = State(
-      initialValue: CommitmentDraft(currency: code == "USD" ? "USD" : "DOP", cadence: cadence))
+      initialValue: CommitmentDraft(
+        currency: code == "USD" ? "USD" : "DOP", cadence: cadence, savings: savings))
   }
 
   private var payload: [String: String]? { draft.payload(requestID: requestID) }
 
+  private var title: String {
+    draft.savings ? "Agregar ahorro" : draft.cadence == nil ? "Agregar pago" : "Agregar gasto fijo"
+  }
+
   var body: some View {
     PepperSheet(
-      title: "Agregar compromiso", action: "Agregar compromiso", saving: saving,
+      title: title, action: title, saving: saving,
       disabled: payload == nil, message: error, submit: { Task { await submit() } }
     ) {
       PepperAmount(
@@ -204,15 +210,15 @@ struct CommitmentEditor: View {
     let message: String
     do {
       try await model.repository.createCommitment(draft, requestID: requestID)
-      message = "Compromiso agregado."
+      message = "Agregado a tu presupuesto."
     } catch APIClient.APIError.conflict {
       // An earlier attempt with this identifier was stored even though its response was lost.
-      message = "Este compromiso ya estaba agregado. Revisa sus datos."
+      message = "Ya estaba agregado. Revisa sus datos."
     } catch APIClient.APIError.unauthorized {
       error = "Tu sesión venció. Cierra sesión y vuelve a entrar."
       return
     } catch {
-      self.error = "No pudimos confirmar el compromiso. Puedes reintentar sin duplicarlo."
+      self.error = "No pudimos confirmarlo. Puedes reintentar sin duplicarlo."
       return
     }
     dismiss()

@@ -2,13 +2,13 @@ import SwiftUI
 
 struct ExpenseScreen: View {
   let model: DashboardModel
+  let openBudget: () -> Void
   @State private var currency = "DOP"
   @State private var offset = 0
   @State private var selected: Date?
   @State private var categoryFilter: ExpenseCategoryFilter?
   @State private var reference = ExpenseReferenceData()
   @State private var showingRecurring = false
-  @State private var showingBudgets = false
   @State private var adding = false
   @State private var notice = TransactionUndo()
   @State private var historicalWeek: HistoricalWeek?
@@ -38,6 +38,7 @@ struct ExpenseScreen: View {
       }.padding(.horizontal, 20).padding(.vertical, 12)
     }
     .foregroundStyle(Color.ink)
+    .background(Color.pepperHomeSurface)
     .navigationTitle("Gastos")
     .toolbar {
       ToolbarItemGroup(placement: .topBarTrailing) {
@@ -103,9 +104,8 @@ struct ExpenseScreen: View {
         days: days, selected: day, today: calendar.today, currency: code,
         expenses: historical && loaded?.expenses == nil ? nil : weekly.filter { $0.currency == code },
         failed: loaded != nil && loaded?.expenses == nil,
-        art: ExpenseArt(category: dayItems.max {
-          ($0.personal_amount?.value ?? 0) < ($1.personal_amount?.value ?? 0)
-        }.flatMap(categoryName)),
+        top: dayItems.max { ($0.personal_amount?.value ?? 0) < ($1.personal_amount?.value ?? 0) }
+          .map { ($0.description, categoryName($0)) },
         choose: { date in
           selected = date
           categoryFilter = nil
@@ -166,10 +166,8 @@ struct ExpenseScreen: View {
             .accessibilityIdentifier("expenseMonthTotal")
         }
         Spacer()
-        Button {
-          showingBudgets = true
-        } label: {
-          Label("Presupuesto", systemImage: "chart.bar").font(.subheadline.weight(.semibold))
+        Button(action: openBudget) {
+          Label("Presupuesto", systemImage: "chart.bar").font(.subheadline)
             .padding(.horizontal, 11).frame(minHeight: 44)
             .background(Color.pepperSoft, in: Capsule())
         }.buttonStyle(.plain)
@@ -184,33 +182,6 @@ struct ExpenseScreen: View {
           : "Quedan " + Amount(value: limit - spent).text(code) + " en categorías presupuestadas")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
       }
-    }
-    .sheet(isPresented: $showingBudgets) {
-      NavigationStack {
-        List {
-          if let budgets {
-            if budgets.isEmpty { Text("Todavía no hay presupuestos para este mes.") }
-            ForEach(budgets) { budget in
-              let used = sum(expenses.filter { $0.category_id == budget.category_id })
-              VStack(alignment: .leading, spacing: 8) {
-                Text(reference.categoryNames?[budget.category_id] ?? "Categoría").font(.headline)
-                ProgressView(value: progress(used, limit: budget.amount.value)).tint(Color.pepper)
-                Text(Amount(value: used).text(code) + " de " + budget.amount.text(code))
-                  .font(.subheadline).foregroundStyle(Color.welcomeCaption)
-              }.padding(.vertical, 5)
-            }
-          } else {
-            Text("No se pudo consultar el presupuesto.")
-          }
-        }
-        .navigationTitle("Presupuesto del mes")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Listo") { showingBudgets = false }
-          }
-        }
-      }.presentationDetents([.medium, .large])
     }
   }
 
@@ -230,7 +201,7 @@ struct ExpenseScreen: View {
     }
     return VStack(alignment: .leading, spacing: 10) {
       if !sections.isEmpty {
-        Text("En qué se fue").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        SectionTitle("En qué se fue")
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
           ForEach(sections, id: \.category) { entry in
             let active = categoryFilter == entry.category
@@ -242,7 +213,7 @@ struct ExpenseScreen: View {
                 Spacer(minLength: 4)
                 Text(progress(entry.total, limit: total).formatted(.percent.precision(.fractionLength(0))))
                   .monospacedDigit().fixedSize()
-              }.font(.subheadline.weight(.semibold))
+              }.font(.subheadline)
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 44)
                 .foregroundStyle(active ? Color.black : Color.ink)
                 .background(active ? Color.pepperGold : Color.pepperSoft, in: Capsule())
@@ -257,10 +228,10 @@ struct ExpenseScreen: View {
   private func expenseList(_ items: [Movement], title: String, data: Dashboard) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack {
-        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        SectionTitle(title)
         Spacer(minLength: 0)
         if categoryFilter != nil {
-          Button("Quitar filtro") { categoryFilter = nil }.font(.subheadline.bold())
+          Button("Quitar filtro") { categoryFilter = nil }.font(.subheadline)
         }
       }.padding(.bottom, 4)
       if items.isEmpty {
@@ -273,8 +244,7 @@ struct ExpenseScreen: View {
             .expenseDetailTransition(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
         } label: {
           HStack(spacing: 10) {
-            ExpenseIllustration(art: ExpenseArt(category: category), size: 46)
-              .background(Color.pepperChartSurface, in: RoundedRectangle(cornerRadius: 14))
+            ConceptIcon(name: expense.description, category: category, size: 46)
             LedgerRow(item: expense, data: data, personal: true)
           }
           .padding(.vertical, 3)
@@ -299,15 +269,6 @@ private struct ExpenseCategoryFilter: Hashable {
   func matches(_ item: Movement) -> Bool { item.category_id == id }
 }
 
-struct ExpenseIllustration: View {
-  let art: ExpenseArt
-  let size: CGFloat
-
-  var body: some View {
-    Image(art.asset).resizable().scaledToFit().frame(width: size, height: size)
-      .accessibilityHidden(true)
-  }
-}
 private extension View {
   @ViewBuilder func expenseTransitionSource(
     id: String, namespace: Namespace.ID, reduceMotion: Bool

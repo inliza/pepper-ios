@@ -84,6 +84,8 @@ struct ScenarioGoals: Decodable {
 struct Dashboard: Sendable {
   var positions: [Position] = []
   var consolidated: Consolidated?
+  /// Nil while the API does not offer it or it could not be read.
+  var budget: MonthBudget?
   var projections: [Projection] = []
   var payments: [Payment] = []
   var accounts: [Wallet] = []

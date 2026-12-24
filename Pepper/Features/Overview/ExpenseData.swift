@@ -95,22 +95,3 @@ extension DashboardRepository {
       history("kind=expense&from=\(from)&to=\(to)"), kind: "expense")
   }
 }
-
-enum ExpenseArt: String {
-  case cafe, `super`, carro, salidas, gas, farmacia, moneda
-
-  init(category: String?) {
-    let name = (category ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-    switch name {
-    case "cafe", "cafeteria", "cafeterias": self = .cafe
-    case "super", "supermercado", "supermercados", "compras": self = .super
-    case "transporte", "auto", "vehiculo": self = .carro
-    case "salidas", "restaurantes", "comida", "alimentacion": self = .salidas
-    case "gas", "gasolina", "combustible": self = .gas
-    case "farmacia", "salud", "medicinas": self = .farmacia
-    default: self = .moneda
-    }
-  }
-
-  var asset: String { "PepperExpense-" + rawValue }
-}

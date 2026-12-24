@@ -42,7 +42,7 @@ struct IncomeSummary: View {
   @ViewBuilder func row(_ label: String, _ value: String) -> some View {
     Divider()
     LabeledContent {
-      Text(value).fontWeight(.semibold).foregroundStyle(Color.ink)
+      Text(value).foregroundStyle(Color.ink)
     } label: {
       Text(label).foregroundStyle(.secondary)
     }.frame(minHeight: 32)
@@ -67,28 +67,29 @@ struct IncomesList: View {
               .accessibilityHidden(true)
             Text("Aún no tienes ingresos recurrentes.").font(.headline)
             Button("Pedírselo a Pepper", action: ask).buttonStyle(PepperPrimaryButton())
-          }.padding(20).background(.background, in: RoundedRectangle(cornerRadius: 24))
+          }.padding(20).background(Color.pepperSoft, in: RoundedRectangle(cornerRadius: 24))
         }
         ForEach(store.items) { item in
           NavigationLink(value: IncomeRoute.detail(item.id)) {
             VStack(alignment: .leading, spacing: 10) {
-              HStack {
-                Text(item.description).font(.headline)
+              HStack(spacing: 11) {
+                ConceptIcon(name: item.description, category: "ingreso")
+                Text(item.description)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
               }
-              Text(item.money).font(.title2.bold()).monospacedDigit()
+              Text(item.money).monospacedDigit()
               Text(
                 item.cadence + " · "
                   + (item.account_id == nil ? "Sin cuenta asignada" : item.account)
               ).foregroundStyle(.secondary)
             }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-              .padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
+              .padding(16).background(Color.pepperSoft, in: RoundedRectangle(cornerRadius: 24))
               .accessibilityElement(children: .combine)
           }.buttonStyle(.plain)
         }
       }.padding(18)
-    }.background(Color(.systemGroupedBackground)).navigationTitle("Ingresos recurrentes")
+    }.background(Color.pepperHomeSurface).navigationTitle("Ingresos recurrentes")
       .navigationBarTitleDisplayMode(.inline)
       .refreshable { await store.reload() }
   }
@@ -122,12 +123,12 @@ struct IncomeDetail: View {
                 } else {
                   Text("Cuenta")
                   Spacer()
-                  Text(item.account).bold()
+                  Text(item.account)
                 }
                 Image(systemName: "chevron.right").font(.caption)
               }.frame(minHeight: 48)
             }.foregroundStyle(Color.pepper)
-          }.padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
+          }.padding(16).background(Color.pepperSoft, in: RoundedRectangle(cornerRadius: 24))
           projectionCard
           if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
           if store.saving { ProgressView() }
@@ -156,7 +157,7 @@ struct IncomeDetail: View {
             }.interactiveDismissDisabled(store.saving)
           }
       }
-    }.hidePotts(stopping || selecting || editing).background(Color(.systemGroupedBackground)).navigationTitle(
+    }.hidePotts(stopping || selecting || editing).background(Color.pepperHomeSurface).navigationTitle(
       "Ingreso recurrente"
     )
     .navigationBarTitleDisplayMode(.inline)
@@ -184,7 +185,7 @@ struct IncomeDetail: View {
   }
   private var projectionCard: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Próximos cobros").font(.headline)
+      SectionTitle("Próximos cobros")
       Text("Proyección según tu calendario").font(.footnote).foregroundStyle(Color.welcomeCaption)
       if let projection {
         if projection.isEmpty { Text("Sin cobros próximos").font(.subheadline) }

@@ -19,7 +19,7 @@ struct AccountsList: View {
           Spacer()
           if TransferDraft.accounts(model.data?.accounts ?? []).count > 1 {
             Button { transferring = true } label: {
-              Image(systemName: "arrow.left.arrow.right").font(.body.bold())
+              Image(systemName: "arrow.left.arrow.right").font(.body.weight(.medium))
                 .frame(width: 44, height: 44).background(Color.pepperSoft, in: Circle())
             }.accessibilityLabel("Transferir entre cuentas")
           }
@@ -40,7 +40,7 @@ struct AccountsList: View {
               Text("Dinero que guardas para otra persona o negocio")
             }
           } label: {
-            Image(systemName: "plus").font(.title3.bold()).frame(width: 44, height: 44)
+            Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44)
               .background(Color.pepperSoft, in: Circle())
           }.accessibilityLabel("Agregar producto").disabled(model.data == nil)
         }
@@ -57,7 +57,7 @@ struct AccountsList: View {
                 HStack(spacing: 14) {
                   Image(systemName: kind.icon).font(.title3).frame(width: 32)
                   VStack(alignment: .leading) {
-                    Text(kind.label).bold().foregroundStyle(Color.ink)
+                    Text(kind.label).foregroundStyle(Color.ink)
                     Text(kind.hint).font(.subheadline).foregroundStyle(Color.welcomeCaption)
                   }
                   Spacer()
@@ -111,7 +111,7 @@ struct AccountsList: View {
               toggleWallet()
             } label: {
               Label(expanded ? "Contraer" : "Expandir", systemImage: expanded ? "chevron.up" : "square.stack")
-                .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .font(.subheadline).frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityIdentifier("walletToggle")
           }
         }
@@ -155,7 +155,7 @@ struct AccountsList: View {
     let tone = index % palette.count
     return VStack(alignment: .leading, spacing: 6) {
       HStack {
-        Text(account.name).font(.headline)
+        Text(account.name)
         Spacer(minLength: 4)
         Text(account.last_four_digits.map { "••" + $0 } ?? account.currency)
           .font(.subheadline).foregroundStyle(tone == 0 ? .white.opacity(0.84) : Color.welcomeCaption)
@@ -176,15 +176,15 @@ struct AccountsList: View {
     let rows = kinds.flatMap { kind in data.accounts.filter { $0.kind == kind } }
     if !rows.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        SectionTitle(title)
         ForEach(rows, id: \.key) { account in
           NavigationLink(value: account.key) {
             VStack(alignment: .leading, spacing: 8) {
               LabeledContent {
-                Text(account.amountLabel).font(.subheadline.bold()).monospacedDigit()
+                Text(account.amountLabel).monospacedDigit()
               } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                  Text(account.name).font(.headline)
+                  Text(account.name)
                   let bank = data.banks.first { $0.id == account.institution_id }?.name
                   Text([bank, account.last_four_digits.map { "••" + $0 }, account.currency]
                     .compactMap { $0 }.joined(separator: " · "))
@@ -199,7 +199,7 @@ struct AccountsList: View {
                   .font(.footnote).foregroundStyle(Color.welcomeCaption)
               }
               if account.kind == "loan" && !data.loans.contains(where: { $0.account_id == account.id }) {
-                Text("Completar cuotas").font(.caption.bold()).foregroundStyle(Color.pepper)
+                Text("Completar cuotas").font(.footnote).foregroundStyle(Color.pepper)
               }
             }.padding(.vertical, 8).contentShape(Rectangle())
           }.buttonStyle(.plain)
@@ -230,7 +230,7 @@ struct ProductDetail: View {
     List {
       if let data = model.data, let a = data.accounts.first(where: { $0.key == key }) {
         Section {
-          Text(data.label(a)).font(.headline)
+          Text(data.label(a))
           Text(a.amountLabel).font(.title2.bold())
           if let limit = a.credit_limit {
             LabeledContent("Límite", value: limit.text(a.currency))

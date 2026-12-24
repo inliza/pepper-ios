@@ -118,7 +118,7 @@ struct ExpenseEntrySheet: View {
           .padding(.vertical, 10)
       }
       if !(model.data?.pending(source?.currency ?? model.currency).isEmpty ?? true) {
-        Text("Si pagas una factura o cuota pendiente, regístrala desde Compromisos.")
+        Text("Si pagas una factura o cuota pendiente, regístrala desde Presupuesto.")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
           .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
       }

@@ -85,15 +85,26 @@ extension View {
   func hidePotts(_ hidden: Bool = true) -> some View {
     preference(key: HidePotts.self, value: hidden)
   }
-  func floatingPotts(presented: Bool, open: @escaping () -> Void) -> some View {
-    modifier(PottsLauncher(presented: presented, open: open))
+  func floatingPotts(
+    presented: Bool, greeting: Binding<Bool>, open: @escaping () -> Void
+  ) -> some View {
+    modifier(PottsLauncher(presented: presented, greeting: greeting, open: open))
   }
 }
+
+/// Pepper's button. It greets once when the app opens, folds to its drawing, and steps aside while
+/// the user scrolls down.
 private struct PottsLauncher: ViewModifier {
   let presented: Bool
+  @Binding var greeting: Bool
   let open: () -> Void
   @State private var hidden = false
   @State private var keyboard = false
+  @State private var away = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.dynamicTypeSize) private var size
+
   func body(content: Content) -> some View {
     content.onPreferenceChange(HidePotts.self) { hidden = $0 }
       .onReceive(
@@ -102,18 +113,92 @@ private struct PottsLauncher: ViewModifier {
       .onReceive(
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
       ) { _ in keyboard = false }
+      .background {
+        ScrollDirection { down in
+          guard !presented && !hidden else { return }
+          greeting = false
+          away = down && !voiceOver
+        }.accessibilityHidden(true)
+      }
+      .onAppear { away = false }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         if !hidden && !keyboard && !presented {
           HStack {
             Spacer()
-            Button(action: open) {
-              Image("pepper-asistente-blanco").resizable().scaledToFit().frame(width: 50, height: 50)
-                .frame(width: 58, height: 58).background(Color.pepperGreen, in: Circle())
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
-            }.buttonStyle(.plain).accessibilityLabel("Abrir Pepper").padding(.trailing, 20).padding(
-              .vertical, 10)
+            button
           }
+          .padding(.trailing, 18).padding(.vertical, 10)
+          .offset(y: away ? 130 : 0).opacity(away ? 0 : 1)
+          .animation(reduceMotion ? nil : .spring(duration: 0.32), value: away)
+          .animation(reduceMotion ? nil : .spring(duration: 0.5), value: greeting)
         }
       }
+  }
+
+  private var button: some View {
+    let speaking = greeting && !size.isAccessibilitySize
+    return Button {
+      greeting = false
+      open()
+    } label: {
+      HStack(spacing: 6) {
+        Image("pepper-asistente-blanco").resizable().scaledToFit().frame(width: 40, height: 40)
+          .frame(width: 50, height: 50).background(Color.pepperGreen, in: Circle())
+          .scaleEffect(speaking ? 0.8 : 1)
+        if speaking {
+          Text("Pregúntale a Pepper").font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.ink).fixedSize().padding(.trailing, 18)
+            .transition(.opacity)
+        }
+      }
+      .background(speaking ? Color.pepperMintStrong : Color.pepperGreen, in: Capsule())
+      .clipShape(Capsule()).contentShape(Capsule())
+      .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+    }
+    .buttonStyle(.plain).accessibilityLabel("Abrir Pepper")
+  }
+}
+
+/// Reports whether the finger scrolls down or up in any screen of a tab. It listens in the window,
+/// because a recognizer outside a navigation stack does not see the touches its scroll views take.
+private struct ScrollDirection: UIViewRepresentable {
+  let changed: (Bool) -> Void
+
+  func makeUIView(context: Context) -> Listener { Listener() }
+  func updateUIView(_ view: Listener, context: Context) { view.changed = changed }
+
+  final class Listener: UIView, UIGestureRecognizerDelegate {
+    var changed: (Bool) -> Void = { _ in }
+    private var last = CGFloat.zero
+    private lazy var pan: UIPanGestureRecognizer = {
+      let pan = UIPanGestureRecognizer(target: self, action: #selector(moved))
+      pan.cancelsTouchesInView = false
+      pan.delaysTouchesEnded = false
+      pan.delegate = self
+      return pan
+    }()
+
+    /// Only the selected tab is in the window.
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      pan.view?.removeGestureRecognizer(pan)
+      window?.addGestureRecognizer(pan)
+    }
+
+    @objc private func moved() {
+      let y = pan.translation(in: nil).y
+      if pan.state == .began { last = 0 }
+      let step = y - last
+      // A quick flick on a busy phone may only report its movement when it ends.
+      guard [.began, .changed, .ended].contains(pan.state), abs(step) > 10 else { return }
+      last = y
+      let moved = pan.translation(in: nil)
+      if abs(moved.y) > abs(moved.x) { changed(step < 0) }
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool { true }
   }
 }

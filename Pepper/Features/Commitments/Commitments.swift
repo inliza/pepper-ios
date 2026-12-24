@@ -78,11 +78,11 @@ struct PaymentsList: View {
         }
       }.padding(.horizontal, 20)
     }
-    .navigationTitle("Compromisos").refreshable { await model.reload() }
+    .navigationTitle("Pagos").navigationBarTitleDisplayMode(.inline).refreshable { await model.reload() }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Button { adding = true } label: { Image(systemName: "plus") }
-          .accessibilityLabel("Agregar compromiso").disabled(model.data == nil)
+          .accessibilityLabel("Agregar pago").disabled(model.data == nil)
       }
     }
     .hidePotts(selected != nil || showingRecurring || adding)
@@ -93,16 +93,7 @@ struct PaymentsList: View {
       }
     }
     .sheet(isPresented: $showingRecurring) { RecurringExpenses(model: model) }
-    .sheet(item: $selected) { bill in
-      CommitmentPaymentSheet(
-        bill: bill, model: model, saved: { transaction, left in
-          undo.present(
-            left > 0
-              ? "Pago registrado. Quedan " + Amount(value: left).text(bill.currency) + "."
-              : "Pago registrado.", for: transaction)
-        },
-        cancelled: { undo.present($0, for: nil) })
-    }
+    .sheet(item: $selected) { PaymentSheet(bill: $0, model: model, undo: undo) }
   }
 
   private func overview(_ month: CommitmentMonth, code: String) -> some View {
@@ -131,7 +122,7 @@ struct PaymentsList: View {
       Circle().trim(from: 0, to: progress).stroke(Color.pepperGold, style: StrokeStyle(lineWidth: 10, lineCap: .round))
         .padding(5).rotationEffect(.degrees(-90))
       Text(progress.formatted(.percent.precision(.fractionLength(0))))
-        .font(.headline.bold()).monospacedDigit()
+        .font(.headline).monospacedDigit()
     }.frame(width: 86, height: 86)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Progreso de pagos")
@@ -140,7 +131,7 @@ struct PaymentsList: View {
 
   private func paymentList(_ title: String, rows: [Payment]) -> some View {
     VStack(alignment: .leading, spacing: 9) {
-      Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+      SectionTitle(title)
       if rows.isEmpty {
         Text("Sin pagos este mes").foregroundStyle(Color.welcomeCaption)
       }
@@ -159,10 +150,9 @@ struct PaymentsList: View {
   private func paymentRow(_ bill: Payment) -> some View {
     let complete = bill.remaining.value == 0
     return HStack(spacing: 10) {
-      HomeIllustration(asset: bill.illustration, size: 44)
-        .background(Color.pepperChartSurface, in: RoundedRectangle(cornerRadius: 14))
+      ConceptIcon(name: bill.description, category: bill.kindOfConcept)
       VStack(alignment: .leading, spacing: 4) {
-        Text(bill.description).font(.headline)
+        Text(bill.description)
         Text((bill.overdue ? "Vencido · " : "") + LocalDay.text(bill.due_date))
           .font(.footnote).foregroundStyle(bill.overdue ? Color.pepperError : Color.welcomeCaption)
         if !complete, let paid = bill.paid, paid.value > 0 {
@@ -171,20 +161,18 @@ struct PaymentsList: View {
       }
       Spacer(minLength: 5)
       Text(complete ? "Pagado" : bill.remaining.text(bill.currency))
-        .font(.subheadline.bold()).monospacedDigit()
+        .monospacedDigit()
         .foregroundStyle(complete ? Color.pepper : Color.ink)
     }.frame(minHeight: 51).padding(.vertical, 3).contentShape(Rectangle())
   }
 }
 
-private extension Payment {
-  var illustration: String {
-    let label = description.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-    if label.contains("luz") || label.contains("electricidad") { return "PepperTab-electricity" }
-    if label.contains("internet") || label.contains("wifi") { return "PepperTab-wifi" }
-    if label.contains("celular") || label.contains("telefono") { return "PepperTab-phone" }
-    if label.contains("alquiler") || label.contains("renta") { return "PepperTab-home" }
-    return "PepperExpense-moneda"
+extension Payment {
+  /// What to draw when the name says nothing.
+  var kindOfConcept: String? {
+    if purpose == "savings" { return "ahorro" }
+    if source == "loan" { return "préstamo" }
+    return source?.hasPrefix("card") == true ? "tarjeta" : nil
   }
 }
 
@@ -248,6 +236,24 @@ struct CommitmentPosting {
   }
 }
 
+/// The payment sheet, with its result in the banner of the screen that opens it.
+struct PaymentSheet: View {
+  let bill: Payment
+  let model: DashboardModel
+  let undo: TransactionUndo
+
+  var body: some View {
+    CommitmentPaymentSheet(
+      bill: bill, model: model, saved: { transaction, left in
+        undo.present(
+          left > 0
+            ? "Pago registrado. Quedan " + Amount(value: left).text(bill.currency) + "."
+            : "Pago registrado.", for: transaction)
+      },
+      cancelled: { undo.present($0, for: nil) })
+  }
+}
+
 private struct CommitmentPaymentSheet: View {
   let bill: Payment
   let model: DashboardModel
@@ -276,7 +282,7 @@ private struct CommitmentPaymentSheet: View {
 
   var body: some View {
     PepperSheet(title: bill.description, saving: saving, message: error, menu: options) {
-      HomeIllustration(asset: bill.illustration, size: 94)
+      ConceptIcon(name: bill.description, category: bill.kindOfConcept, size: 94, plain: true)
       PepperAmount(label: "Monto a pagar", currency: bill.currency, amount: $amount, suggested: true)
       Text("Vence el " + LocalDay.text(bill.due_date, format: "d 'de' MMMM"))
         .font(.subheadline).foregroundStyle(Color.welcomeCaption)
@@ -303,7 +309,7 @@ private struct CommitmentPaymentSheet: View {
       }
       if saving { ProgressView("Guardando…").padding(.vertical, 12) }
       VStack(spacing: 5) {
-        Text("Desliza para registrar el pago").font(.subheadline.bold())
+        Text("Desliza para registrar el pago").font(.subheadline)
         Slider(value: $position, in: 0...1, onEditingChanged: { editing in
           if !editing {
             if position >= 0.92 && payload != nil { confirm = true }
@@ -324,7 +330,7 @@ private struct CommitmentPaymentSheet: View {
       if posting.sources.count == 1 { sourceKey = posting.sources.first?.key ?? "" }
       if posting.savingsAccounts.count == 1 { destinationKey = posting.savingsAccounts.first?.key ?? "" }
     }
-    .alert(recurring ? "¿Omitir este pago?" : "¿Cancelar este compromiso?", isPresented: $cancelling) {
+    .alert(recurring ? "¿Omitir este pago?" : "¿Quitar este pago?", isPresented: $cancelling) {
       Button(cancelLabel, role: .destructive) { Task { await cancel() } }
       Button("Volver", role: .cancel) {}
     } message: {
@@ -362,7 +368,7 @@ private struct CommitmentPaymentSheet: View {
   }
 
   private var recurring: Bool { bill.source == "recurring" }
-  private var cancelLabel: String { recurring ? "Omitir pago" : "Cancelar compromiso" }
+  private var cancelLabel: String { recurring ? "Omitir pago" : "Quitar pago" }
   private var cancelMessage: String {
     let kept = (bill.paid?.value ?? 0) > 0 ? " Lo que ya pagaste se conserva en tu historial." : ""
     return (recurring
@@ -390,7 +396,7 @@ private struct CommitmentPaymentSheet: View {
       self.error = "No pudimos cancelarlo. Revisa la conexión e inténtalo de nuevo."
       return
     }
-    cancelled(recurring ? "Pago omitido." : "Compromiso cancelado.")
+    cancelled(recurring ? "Pago omitido." : "Pago quitado.")
     dismiss()
     await model.reload()
   }
@@ -413,7 +419,7 @@ private struct CommitmentPaymentSheet: View {
     do {
       let current = try await model.repository.commitments()
       guard current.contains(where: { $0.id == bill.id && $0.remaining.value == bill.remaining.value }) else {
-        error = "El saldo del compromiso cambió. Cierra esta vista y vuelve a revisar el pago."
+        error = "El saldo de este pago cambió. Cierra esta vista y vuelve a revisar el pago."
         await model.reload()
         return
       }

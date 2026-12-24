@@ -15,7 +15,7 @@ struct PepperSheet<Content: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Text(title).font(.headline.bold()).multilineTextAlignment(.center)
+      Text(title).font(.headline).multilineTextAlignment(.center)
         .padding(.horizontal, 46).frame(maxWidth: .infinity, minHeight: 48)
         .overlay(alignment: .leading) {
           Button {
@@ -40,7 +40,7 @@ struct PepperSheet<Content: View>: View {
           .padding(.bottom, 12)
       }
     }
-    .padding(.horizontal, 24).fontDesign(.rounded).foregroundStyle(Color.ink)
+    .padding(.horizontal, 24).foregroundStyle(Color.ink)
     .background((mode == .dark ? Color.welcomeBackground : Color.white).ignoresSafeArea())
     .presentationDragIndicator(.visible).presentationCornerRadius(34)
     .interactiveDismissDisabled(saving).disabled(saving)
@@ -50,7 +50,7 @@ struct PepperSheet<Content: View>: View {
 struct PepperPrimaryButton: ButtonStyle {
   @Environment(\.colorScheme) private var mode
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.headline.bold()).frame(maxWidth: .infinity, minHeight: 54)
+    configuration.label.font(.headline).frame(maxWidth: .infinity, minHeight: 54)
       .foregroundStyle(mode == .dark ? Color.welcomeBackground : .white)
       .background(Color.pepper, in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
   }
@@ -67,7 +67,7 @@ struct PepperRow<Field: View>: View {
     layout {
       Text(label).foregroundStyle(Color.welcomeCaption).layoutPriority(1)
       Spacer(minLength: 6)
-      field().multilineTextAlignment(.trailing).fontWeight(.semibold).tint(.pepper)
+      field().multilineTextAlignment(.trailing).tint(.pepper)
     }.padding(.vertical, 5).frame(minHeight: 54)
     Divider()
   }
@@ -97,6 +97,7 @@ struct PepperNumericField: View {
   var rate = false
   var large = false
   var suggested = false
+  var placeholder = "Requerido"
   @FocusState private var editing: Bool
   private var display: String {
     guard !editing, !rate, let raw = ProductDraft.decimal(text),
@@ -106,7 +107,7 @@ struct PepperNumericField: View {
       .number.locale(Locale(identifier: "es_DO")).precision(.fractionLength(0...2)))
   }
   var body: some View {
-    let placeholder = large ? "0" : "Requerido"
+    let placeholder = large ? "0" : placeholder
     Text(display.isEmpty ? placeholder : display)
       .lineLimit(1)
       .hidden()
@@ -122,7 +123,7 @@ struct PepperNumericField: View {
             Task { @MainActor in if editing { field.selectAll(nil) } }
           }
       }
-      .font(large ? .system(size: 48, weight: .bold, design: .rounded) : .body.weight(.semibold))
+      .font(large ? .system(size: 48, weight: .bold) : .body)
       .padding(.horizontal, 2)
       .frame(minHeight: 44)
   }

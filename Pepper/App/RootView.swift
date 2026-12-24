@@ -21,7 +21,6 @@ struct RootView: View {
         LoginView(session: session)
       }
     }
-    .fontDesign(.rounded)
     .tint(.pepper)
     .task { await session.start() }
     .onChange(of: phase) { _, new in
@@ -33,7 +32,7 @@ struct RootView: View {
 
 enum PepperTab: Hashable, Identifiable {
   var id: Self { self }
-  case accounts, incomes, home, expenses, commitments
+  case accounts, incomes, home, expenses, budget
   var suggestions: [String] {
     switch self {
     case .accounts:
@@ -46,9 +45,9 @@ enum PepperTab: Hashable, Identifiable {
         "¿Tengo movimientos pendientes?",
       ]
     case .expenses: ["Gasté 850 en almuerzo", "¿Cuánto gasté este mes?", "¿En qué puedo recortar?"]
-    case .commitments:
+    case .budget:
       [
-        "¿Qué pagos tengo vencidos?", "¿Qué debo pagar esta quincena?",
+        "¿Cuánto puedo gastar?", "¿Qué pagos tengo vencidos?", "¿Qué debo pagar esta quincena?",
         "¿Cuándo termino mis préstamos?",
       ]
     }
@@ -78,6 +77,8 @@ private struct DashboardTabs: View {
   @State private var incomes: IncomeStore
   @State private var path = [String]()
   @State private var incomePath = [IncomeRoute]()
+  @State private var budgetPath = [BudgetRoute]()
+  @State private var greeting = false
   @State private var model: DashboardModel
   @State private var chat = PottsChat()
   @State private var presentedTab: PepperTab?
@@ -95,7 +96,7 @@ private struct DashboardTabs: View {
         AccountsList(model: model, name: name).navigationDestination(for: String.self) {
           ProductDetail(model: model, key: $0)
         }
-      }.floatingPotts(presented: presentedTab != nil, open: show)
+      }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .tabItem {
           tabLabel("Cuentas", symbol: "creditcard")
         }.tag(PepperTab.accounts)
@@ -107,25 +108,41 @@ private struct DashboardTabs: View {
             case .detail(let id): IncomeDetail(store: incomes, dashboard: model, id: id)
             }
           }
-      }.floatingPotts(presented: presentedTab != nil, open: show)
+      }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .tabItem {
           tabLabel("Ingresos", symbol: "arrow.down.circle")
         }
         .tag(PepperTab.incomes)
-      HomeView(name: name, logout: logout, model: model, jump: jump)
-        .floatingPotts(presented: presentedTab != nil, open: show).tabItem {
+      HomeView(name: name, logout: logout, model: model, jump: jump, ask: ask)
+        .floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show).tabItem {
           tabLabel("Inicio", symbol: "house")
         }.tag(PepperTab.home)
-      NavigationStack { ExpenseScreen(model: model) }.floatingPotts(presented: presentedTab != nil, open: show)
+      NavigationStack { ExpenseScreen(model: model, openBudget: { jump(.budget) }) }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .tabItem {
           tabLabel("Gastos", symbol: expenseSymbol)
         }.tag(PepperTab.expenses)
-      NavigationStack { PaymentsList(model: model) }.floatingPotts(presented: presentedTab != nil, open: show)
+      NavigationStack(path: $budgetPath) {
+        BudgetScreen(model: model, jump: jump, ask: ask)
+          .navigationDestination(for: BudgetRoute.self) { route in
+            switch route {
+            case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask)
+            case .payments: PaymentsList(model: model)
+            }
+          }
+      }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .tabItem {
-          tabLabel("Compromisos", symbol: "calendar")
-        }.tag(PepperTab.commitments)
+          tabLabel("Presupuesto", symbol: "chart.pie")
+        }.tag(PepperTab.budget)
     }
     .task { await model.reload() }
+    .task {
+      // Pepper introduces itself once, when the app opens.
+      try? await Task.sleep(for: .seconds(0.7))
+      guard !Task.isCancelled, presentedTab == nil else { return }
+      greeting = true
+      try? await Task.sleep(for: .seconds(3.5))
+      greeting = false
+    }
     .task(id: model.revision) { await incomes.reload() }
     .accessibilityHidden(presentedTab != nil)
     .sheet(item: $presentedTab, onDismiss: follow) { source in
@@ -145,9 +162,14 @@ private struct DashboardTabs: View {
     height = .medium
     presentedTab = tab
   }
+  func ask(_ phrase: String) {
+    if !chat.busy { chat.draft = phrase }
+    show()
+  }
   func jump(_ target: PepperTab) {
     if target == .accounts { path = [] }
     if target == .incomes { incomePath = [] }
+    if target == .budget { budgetPath = [] }
     tab = target
   }
   func follow() {
@@ -159,7 +181,9 @@ private struct DashboardTabs: View {
       tab = .accounts
     case .movements: tab = .expenses
     case .received: jump(.incomes)
-    case .commitments: tab = .commitments
+    case .commitments:
+      budgetPath = [.payments]
+      tab = .budget
     case .income(let id):
       tab = .incomes
       incomePath = [.list]

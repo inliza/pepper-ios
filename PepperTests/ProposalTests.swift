@@ -95,7 +95,7 @@ final class ProposalTests: XCTestCase {
     for op in ["create_commitment", "recurring_expense"] {
       let p = try decodeProposal(
         op, #"{"id":"x","amount":"850","currency":"DOP","description":"Luz"}"#)
-      XCTAssertEqual(p.receipt(name: "Edwin", data: nil)?.button, "Ver compromisos")
+      XCTAssertEqual(p.receipt(name: "Edwin", data: nil)?.button, "Ver pagos")
     }
     for op in ["unknown", "transaction", "create_account"] {
       let p = try decodeProposal(op, "{}")

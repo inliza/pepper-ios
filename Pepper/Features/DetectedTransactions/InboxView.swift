@@ -152,14 +152,14 @@ private struct AlertCard: View {
         : AnyLayout(HStackLayout(alignment: .top))
       layout {
         VStack(alignment: .leading, spacing: 3) {
-          Text(alert.title).fontWeight(.semibold)
+          Text(alert.title)
           Text([alert.accountText ?? bank, alert.dateText].compactMap { $0 }
             .joined(separator: " · "))
             .font(.footnote).foregroundStyle(Color.welcomeCaption)
         }
         Spacer(minLength: 4)
         if let amount = alert.amountText {
-          Text(amount).font(.subheadline.bold()).monospacedDigit()
+          Text(amount).monospacedDigit()
             .foregroundStyle(alert.isIncome ? Color.pepper : Color.ink)
         }
       }

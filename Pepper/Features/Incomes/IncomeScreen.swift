@@ -56,7 +56,7 @@ struct IncomeScreen: View {
             nextDeposit(next, today: today)
             if pending.count > 1 {
               VStack(alignment: .leading, spacing: 10) {
-                Text("Después").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                SectionTitle("Después")
                 ForEach(pending.dropFirst()) { item in
                   Button { recording = item } label: { depositRow(item) }
                     .buttonStyle(.plain)
@@ -137,7 +137,7 @@ struct IncomeScreen: View {
         VStack(alignment: .leading, spacing: 4) {
           Text(deposit.expected_on < today ? "Cobro pendiente" : "Próximo cobro")
             .foregroundStyle(Color.welcomeCaption)
-          Text(deposit.description).font(.title3.bold())
+          Text(deposit.description)
           Text(deposit.amount.text(deposit.currency)).font(.largeTitle.bold()).monospacedDigit()
             .minimumScaleFactor(0.65)
           Text(LocalDay.text(deposit.expected_on, format: "d 'de' MMMM")
@@ -145,7 +145,7 @@ struct IncomeScreen: View {
             .font(.subheadline).foregroundStyle(Color.welcomeCaption)
         }
         Spacer(minLength: 4)
-        HomeIllustration(asset: incomeArt(deposit.description), size: 82)
+        ConceptIcon(name: deposit.description, category: "ingreso", size: 82, plain: true)
       }
       Button("Ya lo recibí") { recording = deposit }.buttonStyle(PepperPrimaryButton())
     }
@@ -157,7 +157,7 @@ struct IncomeScreen: View {
     HStack {
       Text(label).font(.title2.bold())
       Spacer(minLength: 8)
-      ExpenseIllustration(art: .moneda, size: 72)
+      HomeIllustration(asset: ConceptArt.moneda.asset, size: 72)
     }
     .padding(20).frame(maxWidth: .infinity)
     .background(Color.pepperSand, in: RoundedRectangle(cornerRadius: 30))
@@ -165,14 +165,13 @@ struct IncomeScreen: View {
 
   private func depositRow(_ deposit: ExpectedDeposit) -> some View {
     HStack(spacing: 10) {
-      HomeIllustration(asset: incomeArt(deposit.description), size: 44)
-        .background(Color.pepperSand, in: RoundedRectangle(cornerRadius: 14))
+      ConceptIcon(name: deposit.description)
       VStack(alignment: .leading, spacing: 4) {
-        Text(deposit.description).font(.headline)
+        Text(deposit.description)
         Text(LocalDay.text(deposit.expected_on)).font(.footnote).foregroundStyle(Color.welcomeCaption)
       }
       Spacer(minLength: 5)
-      Text(deposit.amount.text(deposit.currency)).font(.subheadline.bold()).monospacedDigit()
+      Text(deposit.amount.text(deposit.currency)).monospacedDigit()
     }.padding(.vertical, 5).contentShape(Rectangle())
   }
 
@@ -184,11 +183,11 @@ struct IncomeScreen: View {
     }
     return VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text("Recibido").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        SectionTitle("Recibido")
         Spacer()
         VStack(alignment: .trailing) {
           ForEach(totals.keys.sorted(), id: \.self) { code in
-            Text(Amount(value: totals[code] ?? 0).text(code)).bold().monospacedDigit()
+            Text(Amount(value: totals[code] ?? 0).text(code)).monospacedDigit()
           }
         }
       }
@@ -202,10 +201,6 @@ struct IncomeScreen: View {
         Text("No se pudieron cargar los ingresos recibidos.").foregroundStyle(Color.welcomeCaption)
       }
     }
-  }
-
-  private func incomeArt(_ name: String) -> String {
-    name.localizedCaseInsensitiveContains("clase") ? "PepperTab-classes" : "PepperTab-work"
   }
 
   private func load(_ month: String) async {
@@ -243,7 +238,7 @@ private struct DepositSheet: View {
     PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving,
       disabled: wallet == nil || value == nil, message: error, submit: { Task { await submit() } }
     ) {
-      ExpenseIllustration(art: .moneda, size: 81)
+      HomeIllustration(asset: ConceptArt.moneda.asset, size: 81)
       Text("Cobro programado para " + LocalDay.text(deposit.expected_on, format: "d MMM yyyy"))
         .font(.subheadline).foregroundStyle(Color.welcomeCaption).padding(.bottom, 10)
       PepperAmount(label: "Monto recibido", currency: deposit.currency, amount: $amount).padding(.bottom, 12)

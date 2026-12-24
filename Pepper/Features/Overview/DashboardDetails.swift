@@ -29,7 +29,7 @@ struct ForecastView: View {
       } else {
         Text("Sin proyección disponible")
       }
-    }.navigationTitle("Evolución")
+    }.pepperList().navigationTitle("Evolución")
   }
 }
 
@@ -61,7 +61,7 @@ struct ActivityView: View {
       } else {
         ProgressView()
       }
-    }.navigationTitle("Actividad reciente").task {
+    }.pepperList().navigationTitle("Actividad reciente").task {
       do { items = try await repository.read("transactions") } catch { failed = true }
     }
   }
@@ -87,7 +87,7 @@ struct GoalsView: View {
               if list.isEmpty { Text("Sin metas") }
               ForEach(list.indices, id: \.self) { i in
                 let goal = list[i]
-                Text(goal.name).bold()
+                Text(goal.name)
                 Text(goal.saved.text(goal.currency) + " de " + goal.amount.text(goal.currency))
                 Text(LocalDay.text(goal.deadline, format: "d MMM yyyy")).font(.caption)
               }
@@ -95,7 +95,7 @@ struct GoalsView: View {
           }
         }
       }
-    }.navigationTitle("Metas").task {
+    }.pepperList().navigationTitle("Metas").task {
       do {
         scenarios = try await repository.read("scenarios")
         for scenario in scenarios ?? [] {

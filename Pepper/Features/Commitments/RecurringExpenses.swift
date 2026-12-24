@@ -45,7 +45,7 @@ struct RecurringExpenses: View {
                 editing = rule
               } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                  LabeledContent(rule.description, value: rule.amount.text(rule.currency)).bold()
+                  LabeledContent(rule.description, value: rule.amount.text(rule.currency))
                   Text(rule.cadence + (rule.next_due_date.map { " · Próximo " + LocalDay.text($0) } ?? ""))
                     .font(.footnote).foregroundStyle(Color.welcomeCaption)
                   if let date = rule.effective_on, date > ProductDraft.day(.now) {
@@ -67,7 +67,7 @@ struct RecurringExpenses: View {
           ProgressView("Cargando gastos recurrentes…")
         }
       }
-      .navigationTitle("Gastos recurrentes")
+      .pepperList().navigationTitle("Gastos recurrentes")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {

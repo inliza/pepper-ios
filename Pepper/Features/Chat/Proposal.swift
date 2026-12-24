@@ -181,7 +181,7 @@ extension PottsDecision {
         }
       } else {
         detail = PottsKind(
-          "Compromiso", "", "", "Tu compromiso está programado.", "Ver compromisos")
+          "Pago", "", "", "Tu pago está programado.", "Ver pagos")
         route = .commitments
       }
       bank =
@@ -323,7 +323,7 @@ extension PottsDecision {
           raw: a.str("last_four_digits") ?? ""))
     }
     let titles = [
-      "commitment_id": "Compromiso", "target_id": "Referencia", "purpose": "Propósito",
+      "commitment_id": "Pago", "target_id": "Referencia", "purpose": "Propósito",
       "confirmed": "Confirmado", "usage_policy": "Uso", "is_savings": "Ahorro", "day": "Día",
       "day_of_week": "Día de semana", "payment_days_after_close": "Días tras el corte",
       "deadline": "Fecha límite", "start_date": "Inicio", "end_date": "Fin",

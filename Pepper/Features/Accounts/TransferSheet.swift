@@ -140,7 +140,7 @@ struct TransferSheet: View {
         }
       }
       if reservesSavings {
-        note("Si es un ahorro programado, regístralo desde Compromisos.")
+        note("Si es un ahorro programado, regístralo desde Presupuesto.")
       }
       note("Popps lo registra en tu historial. No mueve dinero en tu banco.")
     }

@@ -11,12 +11,12 @@ struct MovementReceipt: View {
     ScrollView {
       VStack(spacing: 16) {
         VStack(spacing: 8) {
-          ExpenseIllustration(art: ExpenseArt(category: category), size: 102)
-          Text(expense.description).font(.title3.bold())
+          ConceptIcon(name: expense.description, category: category, size: 102, plain: true)
+          Text(expense.description).font(.title3)
           Text(expense.receiptAmount(personal: personal))
             .font(.largeTitle.bold()).monospacedDigit()
           Text(category ?? expense.receiptType)
-            .font(.subheadline.weight(.semibold))
+            .font(.subheadline)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Color.pepperCardPaper, in: Capsule())
         }
@@ -45,7 +45,7 @@ struct MovementReceipt: View {
         Button("Listo") { dismiss() }.buttonStyle(PepperPrimaryButton())
       }.padding(20).foregroundStyle(Color.ink)
     }
-    .navigationTitle("Movimiento").navigationBarTitleDisplayMode(.inline)
+    .background(Color.pepperHomeSurface).navigationTitle("Movimiento").navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .hidePotts()
   }
@@ -53,7 +53,7 @@ struct MovementReceipt: View {
   private func receiptRow(_ title: String, value: String) -> some View {
     VStack(spacing: 0) {
       LabeledContent {
-        Text(value).fontWeight(.semibold).foregroundStyle(Color.ink)
+        Text(value).foregroundStyle(Color.ink)
       } label: {
         Text(title).foregroundStyle(Color.welcomeCaption)
       }.padding(.vertical, 14)

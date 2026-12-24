@@ -84,12 +84,12 @@ struct LedgerRow: View {
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
     layout {
       VStack(alignment: .leading, spacing: 4) {
-        Text(item.description).fontWeight(.semibold)
+        Text(item.description)
         Text(LocalDay.text(item.occurred_at) + " · " + data.route(item)).foregroundStyle(.secondary)
           .font(.footnote)
       }
       Spacer(minLength: 0)
-      Text(amount).monospacedDigit().bold()
+      Text(amount).monospacedDigit()
     }.frame(minHeight: 46).padding(.vertical, 5).accessibilityElement(children: .combine)
   }
 }
