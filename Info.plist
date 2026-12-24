@@ -11,6 +11,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>PepperAPIURL</key>
+	<string>https://pepper-api-production-3f976a31.up.railway.app/api/v1</string>
 	<key>GIDClientID</key>
 	<string>$(GOOGLE_CLIENT_PREFIX).apps.googleusercontent.com</string>
 	<key>GIDServerClientID</key>

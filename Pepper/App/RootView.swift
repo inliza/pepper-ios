@@ -4,6 +4,7 @@ struct RootView: View {
   let dependencies: AppDependencies
 
   @State private var session = AppDependencies.makeSession()
+  @Environment(\.scenePhase) private var phase
 
   var body: some View {
     Group {
@@ -14,6 +15,8 @@ struct RootView: View {
         }
       } else if let name = session.name {
         DashboardTabs(name: name, logout: session.logout, repository: dependencies.dashboard)
+      } else if session.offline {
+        OfflineView(session: session)
       } else {
         LoginView(session: session)
       }
@@ -21,6 +24,9 @@ struct RootView: View {
     .fontDesign(.rounded)
     .tint(.pepper)
     .task { await session.start() }
+    .onChange(of: phase) { _, new in
+      if new == .active { Task { await session.retry() } }
+    }
   }
 
 }

@@ -3,6 +3,7 @@ import GoogleSignIn
 
 @MainActor protocol LoginProvider {
     var configured: Bool { get }
+    /// Throws `APIError.unauthorized` only when the session has really ended.
     func restore() async throws -> String?
     func login() async throws -> String?
     func logout()
@@ -17,8 +18,22 @@ struct GoogleLogin: LoginProvider {
     func restore() async throws -> String? {
         let sdk = GIDSignIn.sharedInstance
         guard sdk.hasPreviousSignIn() else { return nil }
-        let user = try await sdk.restorePreviousSignIn()
-        return try await connect(user, restoring: true)
+        do {
+            let user = try await sdk.restorePreviousSignIn()
+            return try await connect(user, restoring: true)
+        } catch let error as NSError where Self.ended(error) {
+            throw APIClient.APIError.unauthorized
+        }
+    }
+
+    /// Google no longer accepts the saved credentials. Any other failure can be retried.
+    nonisolated static func ended(_ error: NSError) -> Bool {
+        switch error.domain {
+        case kGIDSignInErrorDomain:
+            [GIDSignInError.hasNoAuthInKeychain.rawValue, GIDSignInError.refreshTokenExpired.rawValue].contains(error.code)
+        case "org.openid.appauth.oauth_token": error.code == -10  // invalid_grant
+        default: false
+        }
     }
 
     private func connect(_ user: GIDGoogleUser, restoring: Bool) async throws -> String {
@@ -52,6 +67,8 @@ final class SessionModel {
     private let marker: SessionMarker
     private(set) var name: String?
     private(set) var busy = true
+    /// There is a saved session, but it could not be checked yet.
+    private(set) var offline = false
     var message: String?
 
     init(provider: any LoginProvider, marker: SessionMarker = SessionMarker()) {
@@ -66,8 +83,21 @@ final class SessionModel {
             provider.logout()
             return
         }
-        do { name = try await provider.restore() }
-        catch { message = "No pudimos recuperar tu sesión. Comprueba tu conexión e inicia sesión de nuevo." }
+        do {
+            name = try await provider.restore()
+            offline = false
+        } catch APIClient.APIError.unauthorized {
+            logout()
+            message = "Tu sesión terminó. Inicia sesión de nuevo."
+        } catch {
+            offline = true
+        }
+    }
+
+    func retry() async {
+        guard offline, !busy else { return }
+        busy = true
+        await start()
     }
 
     func login() async {
@@ -84,7 +114,7 @@ final class SessionModel {
             name = user
         } catch APIClient.APIError.unauthorized {
             provider.logout()
-            message = "No pudimos validar tu cuenta. Usa la cuenta de Google autorizada para Pepper."
+            message = "No pudimos validar tu cuenta de Google. Inténtalo de nuevo."
         } catch is URLError {
             provider.logout()
             message = "No pudimos conectar con Pepper. Revisa la conexión y el servidor."
@@ -96,6 +126,7 @@ final class SessionModel {
 
     func logout() {
         name = nil
+        offline = false
         provider.logout()
         marker.clear()
     }
