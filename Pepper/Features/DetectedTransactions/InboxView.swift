@@ -48,6 +48,15 @@ struct InboxView: View {
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
     .navigationTitle("Bandeja").navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        NavigationLink {
+          MailForwardingView(api: dashboard.repository)
+        } label: {
+          Image(systemName: "envelope.badge")
+        }.accessibilityLabel("Avisos por correo")
+      }
+    }
     .task(id: filter) { await model.show(filter) }
     .refreshable { await model.load() }
     .onChange(of: filter) { model.clearMessages() }
@@ -82,6 +91,11 @@ struct InboxView: View {
         Text(filter == "pending" ? "Todo revisado. No tienes avisos pendientes."
           : "Sin avisos en esta sección.")
           .foregroundStyle(Color.welcomeCaption).padding(.vertical, 20)
+        if filter == "pending" {
+          NavigationLink("Recibir avisos por correo") {
+            MailForwardingView(api: dashboard.repository)
+          }.font(.headline).foregroundStyle(Color.pepper).frame(minHeight: 44)
+        }
       }
       ForEach(items) { alert in
         AlertCard(

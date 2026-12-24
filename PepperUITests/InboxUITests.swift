@@ -71,6 +71,40 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Bandeja · 1"].waitForExistence(timeout: 5))
   }
 
+  @MainActor func testSetsUpMailForwarding() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    let link = app.buttons["Bandeja al día"]
+    XCTAssertTrue(link.waitForExistence(timeout: 8))
+    while !link.isHittable { app.swipeUp() }
+    link.tap()
+    XCTAssertTrue(app.buttons["Recibir avisos por correo"].waitForExistence(timeout: 5))
+    app.buttons["Avisos por correo"].tap()
+
+    let create = app.buttons["Crear mi dirección"]
+    XCTAssertTrue(create.waitForExistence(timeout: 5))
+    capture(app, "Reenvío inicio")
+    create.tap()
+    XCTAssertTrue(app.staticTexts["demo7k2mxq4t@popps.app"].waitForExistence(timeout: 5))
+    app.buttons["Copiar dirección"].tap()
+    XCTAssertTrue(app.buttons["Copiado"].waitForExistence(timeout: 3))
+    // It arrives without leaving the screen.
+    XCTAssertTrue(app.descendants(matching: .any)["Confirmar en Gmail"].firstMatch.waitForExistence(timeout: 15))
+    capture(app, "Reenvío pasos")
+    app.swipeUp()
+    XCTAssertTrue(app.buttons["Copiar filtro"].waitForExistence(timeout: 3))
+    capture(app, "Reenvío filtro")
+
+    app.navigationBars["Avisos por correo"].buttons["Más opciones"].tap()
+    app.buttons["Desactivar dirección"].tap()
+    let confirm = app.buttons["Desactivar"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    confirm.tap()
+    XCTAssertTrue(create.waitForExistence(timeout: 5))
+  }
+
   @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = name
