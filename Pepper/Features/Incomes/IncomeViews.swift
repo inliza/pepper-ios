@@ -78,7 +78,10 @@ struct IncomesList: View {
                 Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
               }
               Text(item.money).font(.title2.bold()).monospacedDigit()
-              Text(item.cadence + " · " + item.account).foregroundStyle(.secondary)
+              Text(
+                item.cadence + " · "
+                  + (item.account_id == nil ? "Sin cuenta asignada" : item.account)
+              ).foregroundStyle(.secondary)
             }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
               .padding(18).background(.background, in: RoundedRectangle(cornerRadius: 22))
               .accessibilityElement(children: .combine)
