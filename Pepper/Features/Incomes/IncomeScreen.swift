@@ -212,6 +212,7 @@ private struct DepositSheet: View {
   @State private var amount = ""
   @State private var saving = false
   @State private var error: String?
+  @Environment(\.dynamicTypeSize) private var size
   @Environment(\.dismiss) private var dismiss
 
   private var wallets: [Wallet] {
@@ -229,17 +230,14 @@ private struct DepositSheet: View {
       Text("Cobro programado para " + LocalDay.text(deposit.expected_on, format: "d MMM yyyy"))
         .font(.subheadline).foregroundStyle(Color.welcomeCaption).padding(.bottom, 10)
       PepperAmount(label: "Monto recibido", currency: deposit.currency, amount: $amount).padding(.bottom, 12)
-      PepperRow(label: "Entró en") {
-        Picker("Cuenta de destino", selection: $selected) {
-          Text("Elige una cuenta").tag("")
-          ForEach(wallets, id: \.key) { Text(model.data?.label($0) ?? $0.name).tag($0.key) }
-        }.labelsHidden()
-      }
       if wallets.isEmpty {
         Text("Agrega una cuenta bancaria o de efectivo en " + deposit.currency + ".")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
+      } else {
+        AccountPicker(label: "Entró en", accounts: wallets, data: model.data, selection: $selected)
       }
     }
+    .presentationDetents(size.isAccessibilitySize ? [.large] : [.height(500), .large])
     .onAppear {
       amount = NSDecimalNumber(decimal: deposit.amount.value).stringValue
       selected = wallets.first { $0.id == preferredAccount }?.key

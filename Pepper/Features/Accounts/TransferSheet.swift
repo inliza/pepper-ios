@@ -179,12 +179,7 @@ struct TransferSheet: View {
   private func name(_ wallet: Wallet) -> String { model.data?.label(wallet) ?? wallet.name }
 
   private func picker(_ label: String, accounts: [Wallet], selection: Binding<String>) -> some View {
-    PepperRow(label: label) {
-      Picker(label, selection: selection) {
-        Text("Elige una cuenta").tag("")
-        ForEach(accounts, id: \.key) { Text(name($0) + " · " + $0.currency).tag($0.key) }
-      }.labelsHidden()
-    }
+    AccountPicker(label: label, accounts: accounts, data: model.data, selection: selection)
   }
 
   private func note(_ text: String, error: Bool = false) -> some View {

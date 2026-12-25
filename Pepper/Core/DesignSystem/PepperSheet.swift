@@ -64,7 +64,8 @@ struct PepperRow<Field: View>: View {
       size.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
     layout {
-      Text(label).foregroundStyle(Color.welcomeCaption).layoutPriority(1)
+      Text(label).foregroundStyle(Color.welcomeCaption)
+        .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
       Spacer(minLength: 6)
       field().multilineTextAlignment(.trailing).tint(.pepper)
     }.padding(.vertical, 5).frame(minHeight: 54)

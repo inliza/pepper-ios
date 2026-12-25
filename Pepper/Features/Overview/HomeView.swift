@@ -226,21 +226,19 @@ struct HomeView: View {
       Button {
         editingRate = true
       } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-          VStack(alignment: .leading, spacing: 1) {
-            if let rate {
+        if let rate {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
               Text("Estimado · " + rate.text)
               Text("Tasa del " + LocalDay.text(rate.updated_at).lowercased())
-            } else {
-              Text(code == "USD" ? "Agregar tasa del dólar" : "Agregar tasa de " + code)
-                .fontWeight(.semibold)
-              Text("Para ver tu total en pesos")
             }
+            Image(systemName: "pencil")
           }
-          Image(systemName: rate == nil ? "plus.circle" : "pencil")
+          .font(.footnote).foregroundStyle(Color.heroCaption)
+          .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        } else {
+          HeroAdd(title: code == "USD" ? "Agregar tasa del dólar" : "Agregar tasa de " + code)
         }
-        .font(.footnote).foregroundStyle(Color.white.opacity(0.9))
-        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityHint("Cambia la tasa con la que se estima tu total")

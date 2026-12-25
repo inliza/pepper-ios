@@ -136,15 +136,14 @@ struct AlertEditSheet: View {
           Text("USD").tag("USD")
         }.labelsHidden()
       }
-      PepperRow(label: "Cuenta") {
-        if accounts.isEmpty {
-          Text("Sin cuenta compatible")
-        } else {
-          Picker("Cuenta", selection: $draft.accountID) {
-            Text("Elige una cuenta").tag("")
-            ForEach(accounts, id: \.key) { Text(data?.label($0) ?? $0.name).tag($0.id) }
-          }.labelsHidden()
-        }
+      if accounts.isEmpty {
+        PepperRow(label: "Cuenta") { Text("Sin cuenta compatible") }
+      } else {
+        AccountPicker(
+          label: "Cuenta", accounts: accounts, data: data,
+          selection: Binding(
+            get: { accounts.first { $0.id == draft.accountID }?.key ?? "" },
+            set: { key in draft.accountID = accounts.first { $0.key == key }?.id ?? "" }))
       }
       if !options.isEmpty {
         PepperRow(label: "Categoría") {

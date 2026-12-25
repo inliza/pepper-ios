@@ -387,12 +387,7 @@ private struct CommitmentPaymentSheet: View {
   }
 
   private func accountPicker(label: String, accounts: [Wallet], selection: Binding<String>) -> some View {
-    PepperRow(label: label) {
-      Picker(label, selection: selection) {
-        Text("Elige una cuenta").tag("")
-        ForEach(accounts, id: \.key) { Text(model.data?.label($0) ?? $0.name).tag($0.key) }
-      }.labelsHidden()
-    }
+    AccountPicker(label: label, accounts: accounts, data: model.data, selection: selection)
   }
 
   private func submit() async {

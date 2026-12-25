@@ -192,10 +192,7 @@ private struct ProductsTotal: View {
         if let owed { caption("D" + owed).accessibilityIdentifier("productsDebt") }
         if own.count > 1, data.consolidated != nil, let code = data.foreignCurrency {
           Button(action: editRate) {
-            Label(
-              code == "USD" ? "Agregar tasa del dólar" : "Agregar tasa de " + code,
-              systemImage: "plus.circle"
-            ).font(.footnote).frame(minHeight: 44).contentShape(Rectangle())
+            HeroAdd(title: code == "USD" ? "Agregar tasa del dólar" : "Agregar tasa de " + code)
           }.buttonStyle(.plain).accessibilityHint("Para ver tu total en pesos")
         }
       }

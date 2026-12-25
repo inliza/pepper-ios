@@ -399,12 +399,7 @@ struct CardPaymentSheet: View {
       if sources.isEmpty {
         SheetNote("Agrega una cuenta o efectivo en " + draft.card.currency + " para registrar el pago.")
       } else {
-        PepperRow(label: "Sale de") {
-          Picker("Sale de", selection: $source) {
-            Text("Elige una cuenta").tag("")
-            ForEach(sources, id: \.key) { Text(model.data?.label($0) ?? $0.name).tag($0.key) }
-          }.labelsHidden()
-        }
+        AccountPicker(label: "Sale de", accounts: sources, data: model.data, selection: $source)
       }
       SheetNote("Popps lo registra. No mueve dinero en tu banco ni cuenta como otro gasto.")
     }.onAppear { if sources.count == 1 { source = sources[0].key } }

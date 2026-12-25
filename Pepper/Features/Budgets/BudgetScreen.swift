@@ -202,22 +202,31 @@ private struct BudgetSummary: View {
 
   var body: some View {
     let left = budget.unassigned
+    let known = budget.income.value > 0
     VStack(alignment: .leading, spacing: 12) {
       AdaptiveRow {
         Text("Entra en " + LocalDay.text(budget.month + "-01", format: "MMMM").lowercased())
       } value: {
-        Text((budget.income_estimated == true ? "≈\u{00A0}" : "") + budget.income.text("DOP")).monospacedDigit()
+        if known {
+          Text((budget.income_estimated == true ? "≈\u{00A0}" : "") + budget.income.text("DOP"))
+            .monospacedDigit()
+        } else {
+          Text("Por completar").font(.subheadline).foregroundStyle(Color.welcomeCaption)
+        }
       }
-      split(max(0, left?.value ?? 0))
-      LazyVGrid(
-        columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
-        spacing: 7
-      ) {
-        ForEach(parts, id: \.group) { part in
-          HStack(spacing: 6) {
-            Circle().fill(part.color).frame(width: 9, height: 9).accessibilityHidden(true)
-            Text(part.group.title)
-          }.font(.footnote)
+      // Nothing to draw until there is some money to split.
+      if known || parts.contains(where: { budget.total($0.group).amount.value > 0 }) {
+        split(max(0, left?.value ?? 0))
+        LazyVGrid(
+          columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
+          spacing: 7
+        ) {
+          ForEach(parts, id: \.group) { part in
+            HStack(spacing: 6) {
+              Circle().fill(part.color).frame(width: 9, height: 9).accessibilityHidden(true)
+              Text(part.group.title)
+            }.font(.footnote)
+          }
         }
       }
       if let left {
@@ -237,18 +246,24 @@ private struct BudgetSummary: View {
             assign("A una categoría", .newLimit)
           }
         }
-      } else {
-        Text("Popps no sabe cuánto cobras este mes. Con eso te dice cuánto te queda por asignar.")
-          .font(.footnote).foregroundStyle(Color.welcomeCaption)
-        Button("Programar mis ingresos") { jump(.incomes) }.frame(minHeight: 44)
       }
+      // One step at a time: income in another currency cannot be counted without its rate.
       ForEach(budget.missing, id: \.self) { code in
-        Button { open(.rate(code)) } label: {
-          Label(
-            (code == "USD" ? "Agrega la tasa del dólar" : "Agrega la tasa de " + code)
-              + " para contar todo tu dinero", systemImage: "plus.circle")
-            .font(.footnote).multilineTextAlignment(.leading).frame(minHeight: 44)
-        }
+        BudgetLine()
+        StepRow(
+          title: code == "USD" ? "Tasa del dólar" : "Tasa de " + code,
+          detail: code == "USD" ? "Para sumar tus dólares" : "Para sumar ese dinero",
+          action: "Agregar", perform: { open(.rate(code)) }
+        ) { LetterTile(text: String(code.prefix(2))) }
+          .accessibilityIdentifier("budgetRate-" + code)
+      }
+      if !known && budget.missing.isEmpty {
+        BudgetLine()
+        StepRow(
+          title: "Tus ingresos", detail: "Para armar tu plan", action: "Programar",
+          perform: { jump(.incomes) }
+        ) { Image(ConceptArt.moneda.asset).resizable().scaledToFit() }
+          .accessibilityIdentifier("budgetIncome")
       }
     }.pepperCard()
   }
@@ -429,11 +444,18 @@ private struct BudgetGroupSection: View {
       }
     }
     if rows.isEmpty {
-      Button { open(group == .fixed ? .expense : group == .debts ? .loan : .saving) } label: {
-        Label(
-          group == .fixed ? "Agregar gasto fijo" : group == .debts ? "Agregar préstamo"
-            : "Agregar ahorro", systemImage: "plus.circle")
-          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      StepRow(
+        title: group == .fixed ? "Gastos fijos" : group == .debts ? "Préstamos" : "Un ahorro",
+        detail: group == .fixed ? "Lo que pagas cada mes" : group == .debts ? "Con su cuota del mes"
+          : "Lo que apartas cada mes",
+        action: "Agregar", quiet: group == .savings ? .pepperSandStrong : .pepperMintStrong,
+        perform: { open(group == .fixed ? .expense : group == .debts ? .loan : .saving) }
+      ) {
+        OptionSymbol(symbol: group == .fixed ? "calendar" : group == .debts ? "building.columns" : "star")
+          .frame(width: 38, height: 38)
+          .background(
+            group == .savings ? Color.pepperSandStrong : .pepperMintStrong,
+            in: RoundedRectangle(cornerRadius: 13))
       }
     }
     if group == .savings { BudgetGoal(model: model) }

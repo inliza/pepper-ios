@@ -38,14 +38,7 @@ struct EntryForm: View {
         PepperAmount(
           label: "Monto recibido hoy", currency: wallet?.currency ?? model.currency, amount: $amount
         ).padding(.bottom, 18)
-        PepperRow(label: "Destino") {
-          Picker("Destino", selection: $selection) {
-            Text("Elige una cuenta").tag("")
-            ForEach(wallets, id: \.key) { a in
-              Text((model.data?.label(a) ?? a.name) + " · " + a.currency).tag(a.key)
-            }
-          }.labelsHidden()
-        }
+        AccountPicker(label: "Entró en", accounts: wallets, data: model.data, selection: $selection)
         PepperRow(label: "Concepto") { TextField("Ingreso", text: $name) }
       }
       .confirmationDialog(

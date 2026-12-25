@@ -97,12 +97,7 @@ struct ExpenseEntrySheet: View {
         label: "Monto gastado", currency: source?.currency ?? model.currency, amount: $draft.amount
       ).padding(.bottom, 18)
       PepperRow(label: "Concepto") { TextField("Almuerzo", text: $draft.description) }
-      PepperRow(label: "Pagado con") {
-        Picker("Pagado con", selection: $sourceKey) {
-          Text("Elige una cuenta").tag("")
-          ForEach(sources, id: \.key) { Text(name($0) + " · " + $0.currency).tag($0.key) }
-        }.labelsHidden()
-      }
+      AccountPicker(label: "Pagado con", accounts: sources, data: model.data, selection: $sourceKey)
       if !categories.isEmpty {
         PepperRow(label: "Categoría") {
           ExpenseCategoryPicker(categories: categories, selection: $draft.categoryID)
