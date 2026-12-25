@@ -155,8 +155,8 @@ extension DashboardRepository {
   }
 }
 
-/// A sheet that saves one change of a product and says what happened.
-private struct ProductEditSheet<Fields: View>: View {
+/// A sheet that saves one change of a product or movement and says what happened.
+struct ProductEditSheet<Fields: View>: View {
   let title, action: String
   let valid: Bool
   let save: () async throws -> Void

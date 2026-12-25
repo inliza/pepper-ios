@@ -271,7 +271,7 @@ extension PottsDecision {
       : operation == "create_account" ? PottsKind.accounts[kind] : nil
   }
   static let other: Set<String> = Set(
-    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_recurring_income edit_recurring_expense"
+    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_transaction edit_recurring_income edit_recurring_expense"
       .split(separator: " ").map(String.init))
   var currency: String { args?.firstBalance.str("currency") ?? "" }
   func rows(data: Dashboard?) -> [PottsRow] {
@@ -285,6 +285,12 @@ extension PottsDecision {
       ]
     }
     guard let a = args, kindInfo != nil || Self.other.contains(operation ?? "") else { return [] }
+    if operation == "edit_transaction" {
+      // A name that comes empty is removed.
+      return [PottsRow("target_id", "Movimiento", references?["target_id"] ?? "Movimiento")]
+        + [("merchant", "Comercio", "Sin comercio"), ("description", "Concepto", "Sin concepto")]
+        .filter { a[$0.0] != nil }.map { PottsRow($0.0, $0.1, a.str($0.0) ?? $0.2) }
+    }
     let account = operation == "create_account"
     let movement = operation == "transaction"
     let kind = a.str("kind")

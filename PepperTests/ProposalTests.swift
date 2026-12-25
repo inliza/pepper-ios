@@ -35,6 +35,16 @@ private actor EditAPI: PottsAPI {
 }
 
 final class ProposalTests: XCTestCase {
+  func testNameChangeShowsWhatIsRemoved() throws {
+    let json = """
+      {"proposal_id":"\(UUID())","state":"proposed","operation":"edit_transaction","args":{"target_id":"\(UUID())","merchant":"Tienda Verde","description":null},"references":{"target_id":"Compra · DOP 90"}}
+      """
+    let change = try JSONDecoder().decode(PottsDecision.self, from: Data(json.utf8))
+    XCTAssertEqual(
+      change.rows(data: nil).map { $0.label + ": " + $0.value },
+      ["Movimiento: Compra · DOP 90", "Comercio: Tienda Verde", "Concepto: Sin concepto"])
+  }
+
   func testReceipts() throws {
     for (kind, text, button) in [
       ("bank", "Tu cuenta está creada.", "Ver cuenta"),

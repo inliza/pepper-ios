@@ -101,8 +101,8 @@ struct LedgerRow: View {
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
     layout {
       VStack(alignment: .leading, spacing: 2) {
-        Text(item.description).rowName()
-        Text(subtitle).foregroundStyle(.secondary)
+        Text(item.name).rowName()
+        Text([item.place?.name, subtitle].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
           .font(.footnote)
       }
       Spacer(minLength: 0)
@@ -129,7 +129,7 @@ struct AccountActivity: View {
             MovementReceipt(expense: item, category: nil, data: data)
           } label: {
             HStack(spacing: 11) {
-              ConceptIcon(name: item.description, category: item.kind == "income" ? "ingreso" : nil, size: 38)
+              ConceptIcon(name: item.name, category: item.hint(), size: 38)
               LedgerRow(item: item, data: data, account: account)
             }.contentShape(Rectangle())
           }.buttonStyle(.plain)

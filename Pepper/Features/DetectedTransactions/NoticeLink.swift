@@ -13,7 +13,11 @@ struct NoticeLink: Decodable, Identifiable, Equatable, Sendable {
   let likely: Bool
   /// Nothing stays pending after linking it.
   let settles: Bool
+  /// "income" or "expense", and where a deposit is expected. Missing in the answers of an older server.
+  var kind, account_id: String?
 
+  /// Tells it apart in a list.
+  var key: String { ref.commitment_id ?? (ref.income_schedule_id ?? "") + "/" + due_on }
   var id: Ref { ref }
 
   static func == (a: NoticeLink, b: NoticeLink) -> Bool { a.ref == b.ref }
@@ -46,8 +50,22 @@ extension BankAlert {
 
   /// "¿Es tu Pago mensual?" or "¿Es tu pago de Internet?"
   func question(about link: NoticeLink) -> String {
-    let named = isIncome || ConceptArt.words(link.description).first == "pago"
+    let named = takes(link) || ConceptArt.words(link.description).first == "pago"
     return "¿Es tu " + (named ? "" : "pago de ") + link.description + "?"
+  }
+
+  /// Whether it goes with a deposit. The link says it when the notice does not.
+  private func takes(_ link: NoticeLink) -> Bool { link.kind.map { $0 == "income" } ?? isIncome }
+
+  func art(_ link: NoticeLink) -> LinkArt {
+    .concept(link.description, category: takes(link) ? "ingreso" : nil)
+  }
+  func option(_ link: NoticeLink) -> LinkOption {
+    LinkOption(
+      id: link.key, name: link.description,
+      detail: link.amount.text(link.currency) + " · " + LocalDay.text(link.due_on, format: "d MMM"),
+      art: art(link), likely: link.likely,
+      question: question(about: link), answer: "Va con " + link.description)
   }
 
   static let ownMoney = "Al confirmar, indicas que el dinero es tuyo."
@@ -56,11 +74,8 @@ extension BankAlert {
 
   /// Who is on the other side, without repeating "Transferencia de".
   var party: (label: String, name: String) {
-    for (start, label) in [("Transferencia de ", "De"), ("Transferencia a ", "Para")]
-    where draft.description?.hasPrefix(start) == true {
-      let name = String((draft.description ?? "").dropFirst(start.count))
-      return (label, name == name.uppercased() ? name.localizedCapitalized : name)
-    }
-    return (draft.card != nil || account?.kind == "credit_card" ? "En" : "Concepto", title)
+    guard let description = draft.description else { return ("Concepto", title) }
+    let other = Counterpart(description)
+    return (other.label(income: isIncome), Counterpart.calm(other.name))
   }
 }

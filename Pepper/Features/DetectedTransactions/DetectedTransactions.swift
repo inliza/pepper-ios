@@ -3,7 +3,11 @@ import Foundation
 /// A bank notice waiting for the owner's decision. It never changes a balance on its own.
 struct BankAlert: Decodable, Identifiable, Sendable {
   struct Draft: Decodable, Sendable {
-    var kind, currency, description, occurred_at, last_four, account_id, category_id: String?
+    var kind, currency, occurred_at, last_four, account_id, category_id: String?
+    /// Who was paid or who paid, as the bank says it.
+    var description: String?
+    /// What the user wants to call it.
+    var concept: String?
     /// Digits of the card used. A debit card does not share them with its account.
     var card: String?
     /// "own" when the money moved between accounts of the same person.
@@ -40,10 +44,8 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   /// Rejected or cancelled charges, transfers and card payments cannot be recorded from a notice.
   var isUnsupported: Bool { extraction == "unsupported" }
   var hasMatches: Bool { !pending_matches.isEmpty || !possible_duplicates.isEmpty }
-  /// Banks write the shop in capitals, which reads like shouting next to the other names.
   var title: String {
-    guard let text = draft.description else { return "Aviso sin concepto" }
-    return text == text.uppercased() ? text.localizedCapitalized : text
+    draft.concept ?? draft.description.map(Counterpart.calm) ?? "Aviso sin comercio"
   }
 
   var amountText: String? {
@@ -75,7 +77,7 @@ struct BankAlert: Decodable, Identifiable, Sendable {
     }
     if !missing.isEmpty {
       let names = [
-        "amount": "monto", "currency": "moneda", "kind": "tipo", "description": "concepto",
+        "amount": "monto", "currency": "moneda", "kind": "tipo", "description": "comercio",
         "occurred_at": "fecha", "account_id": "cuenta",
       ]
       return "Falta " + missing.map { names[$0] ?? $0 }.formatted(
@@ -97,27 +99,32 @@ struct Alerts: Decodable, Sendable {
 }
 
 struct AlertChanges: Encodable, Equatable, Sendable {
-  enum Category: Equatable, Sendable { case keep, clear, set(String) }
-  var kind, amount, currency, description, occurred_at, account_id: String?
-  var category = Category.keep
+  enum Field: Equatable, Sendable { case keep, clear, set(String) }
+  var kind, amount, currency, occurred_at, account_id: String?
+  var description = Field.keep
+  var concept = Field.keep
+  var category = Field.keep
 
   var isEmpty: Bool { self == AlertChanges() }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, amount, currency, description, occurred_at, account_id, category_id
+    case kind, amount, currency, description, concept, occurred_at, account_id, category_id
   }
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
     try c.encodeIfPresent(kind, forKey: .kind)
     try c.encodeIfPresent(amount, forKey: .amount)
     try c.encodeIfPresent(currency, forKey: .currency)
-    try c.encodeIfPresent(description, forKey: .description)
     try c.encodeIfPresent(occurred_at, forKey: .occurred_at)
     try c.encodeIfPresent(account_id, forKey: .account_id)
-    switch category {
-    case .keep: break
-    case .clear: try c.encodeNil(forKey: .category_id)
-    case .set(let id): try c.encode(id, forKey: .category_id)
+    for (field, key) in [
+      (description, CodingKeys.description), (concept, .concept), (category, .category_id),
+    ] {
+      switch field {
+      case .keep: break
+      case .clear: try c.encodeNil(forKey: key)
+      case .set(let value): try c.encode(value, forKey: key)
+      }
     }
   }
 }
@@ -204,10 +211,32 @@ extension DashboardRepository: InboxAPI {
     static var active: Bool { ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") }
     private var moved: [String: String] = [:]
     private var reviews: [UUID: AlertReview] = [:]
-    private let items: [BankAlert] = {
-      let json = ProcessInfo.processInfo.environment["PEPPER_TEST_INBOX"] ?? "[]"
-      return (try? JSONDecoder().decode([BankAlert].self, from: Data(json.utf8))) ?? []
-    }()
+    private var rows = DemoInbox.list("PEPPER_TEST_INBOX")
+    private var items: [BankAlert] {
+      let data = try? JSONSerialization.data(withJSONObject: rows)
+      return data.flatMap { try? JSONDecoder().decode([BankAlert].self, from: $0) } ?? []
+    }
+    private static func list(_ name: String) -> [[String: Any]] {
+      let json = ProcessInfo.processInfo.environment[name] ?? "[]"
+      return (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]] ?? []
+    }
+    /// As the server does: the changes complete the notice, which stays pending.
+    private func edit(_ review: AlertReview) {
+      guard let i = rows.firstIndex(where: { $0["code"] as? String == review.code }),
+        let data = try? JSONEncoder().encode(review.changes),
+        let changes = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+      else { return }
+      let draft = (rows[i]["draft"] as? [String: Any] ?? [:]).merging(changes) { $1 }
+      rows[i]["draft"] = draft
+      rows[i]["missing"] = (rows[i]["missing"] as? [String] ?? []).filter {
+        draft[$0] == nil && !($0 == "description" && draft["concept"] is String)
+      }
+      if let account = Self.list("PEPPER_TEST_ACCOUNTS").first(where: {
+        $0["id"] as? String == draft["account_id"] as? String
+      }) {
+        rows[i]["account"] = account
+      }
+    }
 
     func alerts(_ status: String) -> Alerts {
       Alerts(items: items.filter { (moved[$0.code] ?? $0.status) == status }, has_more: false)
@@ -218,7 +247,8 @@ extension DashboardRepository: InboxAPI {
       return id
     }
     func confirm(_ id: UUID) {
-      guard let review = reviews.removeValue(forKey: id), review.decision != .edit else { return }
+      guard let review = reviews.removeValue(forKey: id) else { return }
+      if review.decision == .edit { return edit(review) }
       moved[review.code] = review.decision == .accept ? "accepted" : "discarded"
     }
   }

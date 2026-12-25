@@ -26,7 +26,7 @@ struct MailForwardingView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .navigationTitle("Avisos por correo").navigationBarTitleDisplayMode(.inline)
+    .clearsMenu().navigationTitle("Avisos por correo").navigationBarTitleDisplayMode(.inline)
     .toolbar {
       if model.status?.address != nil {
         ToolbarItem(placement: .topBarTrailing) {

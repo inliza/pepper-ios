@@ -250,6 +250,116 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(create.waitForExistence(timeout: 5))
   }
 
+  /// Invented data: enough purchases to fill the screen and, at the end, a deposit the bank did not describe.
+  @MainActor private func launchWithIncomplete() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "America/Santo_Domingo")!
+    format.dateFormat = "yyyy-MM-dd"
+    let today = format.string(from: .now)
+    app.launchEnvironment["PEPPER_TEST_CATALOG"] = #"[{"id":"p","name":"Popular","code":"BPD"}]"#
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] =
+      #"[{"id":"u","name":"Ahorro","kind":"bank","currency":"USD","balance":"900","personal_balance":"900","institution_id":"p","last_four_digits":"5530"},{"id":"a","name":"Diaria","kind":"bank","currency":"DOP","balance":"9000","personal_balance":"9000","institution_id":"p","last_four_digits":"1911"}]"#
+    let purchases = (1...4).map {
+      """
+      {"code":"CCCCCCC\($0)","bank":"BPD","version":1,"status":"pending","extraction":"rules",
+      "draft":{"kind":"expense","amount":"\($0)00.00","currency":"DOP","description":"Comercio Ejemplo \($0)","card":"1234","occurred_at":"\(today)T00:01:00-04:00"},
+      "account":null,"candidates":[],"missing":["account_id"],"pending_matches":[],"possible_duplicates":[],"links":[]}
+      """
+    }
+    let deposit = """
+      {"code":"CCCCCCC9","bank":"BPD","version":1,"status":"pending","extraction":"manual",
+      "draft":{"amount":"1800.00","currency":"USD","occurred_at":"\(today)T00:01:00-04:00"},
+      "account":null,"candidates":[],"missing":["kind","description","account_id"],"pending_matches":[],"possible_duplicates":[],
+      "links":[{"kind":"income","account_id":"u","ref":{"income_schedule_id":"s","expected_on":"\(today)"},"description":"Pago mensual","due_on":"\(today)","amount":"2000.00","currency":"USD","likely":true,"settles":true,"category_id":null}]}
+      """
+    app.launchEnvironment["PEPPER_TEST_INBOX"] =
+      "[" + (purchases + [deposit]).joined(separator: ",") + "]"
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    return app
+  }
+
+  /// The end of the list stays above the menu, also after the keyboard took its place.
+  @MainActor private func checkEnd(_ app: XCUIApplication, _ name: String) {
+    for _ in 0..<3 { app.swipeUp() }
+    Thread.sleep(forTimeInterval: 0.8)
+    capture(app, name)
+    let last = app.otherElements["alert-CCCCCCC9"]
+    XCTAssertTrue(last.exists)
+    XCTAssertLessThanOrEqual(last.frame.maxY, app.menu.frame.minY, name)
+  }
+
+  @MainActor func testPepperCompletesANotice() {
+    let app = launchWithIncomplete()
+    openInbox(app, "Bandeja, 5 por revisar")
+    let button = app.otherElements["alert-CCCCCCC9"].buttons["Completar datos"]
+    XCTAssertTrue(button.waitForExistence(timeout: 5))
+    for _ in 0..<4 where !button.isHittable { app.swipeUp() }
+    button.tap()
+    XCTAssertTrue(app.staticTexts["¿Es tu Pago mensual?"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Guardar cambios"].isEnabled)
+    capture(app, "Completar sugerido")
+    app.buttons["Asociar"].tap()
+    XCTAssertTrue(app.staticTexts["Va con Pago mensual"].waitForExistence(timeout: 3))
+    XCTAssertEqual(app.textFields["conceptField"].value as? String, "Pago mensual")
+    XCTAssertTrue(app.buttons["Continuar"].isEnabled)
+    app.buttons["Quitar"].tap()
+    XCTAssertTrue(app.buttons["Guardar cambios"].waitForExistence(timeout: 3))
+    XCTAssertNotEqual(app.textFields["conceptField"].value as? String, "Pago mensual")
+    app.buttons["Asociar"].tap()
+    XCTAssertTrue(app.buttons["Continuar"].waitForExistence(timeout: 3))
+    capture(app, "Completar asociado")
+    app.buttons["Continuar"].tap()
+    let confirm = app.buttons["Confirmar ingreso"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["Va con Pago mensual"].exists)
+    Thread.sleep(forTimeInterval: 1.2)
+    capture(app, "Revisar completado")
+    confirm.tap()
+    XCTAssertTrue(app.staticTexts["Registrado con Pago mensual."].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func testNoticeTakesAConceptBesideItsMerchant() {
+    let app = launchWithIncomplete()
+    openInbox(app, "Bandeja, 5 por revisar")
+    let card = app.otherElements["alert-CCCCCCC1"]
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    card.buttons["Completar datos"].tap()
+    XCTAssertEqual(app.textFields["merchantField"].value as? String, "Comercio Ejemplo 1")
+    let concept = app.textFields["conceptField"]
+    concept.tap()
+    concept.typeText("Desayuno")
+    capture(app, "Comercio y concepto")
+    app.buttons["Continuar"].tap()
+    XCTAssertTrue(app.buttons["Confirmar gasto"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Desayuno"].exists)
+    XCTAssertTrue(app.staticTexts["Comercio Ejemplo 1"].exists)
+    Thread.sleep(forTimeInterval: 1)
+    capture(app, "Revisar con concepto")
+    app.buttons["Cerrar"].firstMatch.tap()
+    XCTAssertTrue(card.staticTexts["Desayuno"].waitForExistence(timeout: 5))
+    capture(app, "Bandeja con concepto")
+  }
+
+  @MainActor func testLastNoticeClearsTheMenu() {
+    let app = launchWithIncomplete()
+    openInbox(app, "Bandeja, 5 por revisar")
+    XCTAssertTrue(app.staticTexts["Comercio Ejemplo 1"].waitForExistence(timeout: 5))
+    checkEnd(app, "Final de la Bandeja")
+    app.otherElements["alert-CCCCCCC9"].buttons["Completar datos"].tap()
+    let concept = app.textFields["merchantField"]
+    XCTAssertTrue(concept.waitForExistence(timeout: 5))
+    concept.tap()
+    Thread.sleep(forTimeInterval: 1)
+    app.buttons["Cerrar"].firstMatch.tap()
+    XCTAssertTrue(concept.waitForNonExistence(timeout: 5))
+    checkEnd(app, "Final tras el teclado")
+  }
+
   @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = name

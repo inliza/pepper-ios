@@ -12,15 +12,39 @@ extension View {
   func menuBar(_ tab: Binding<PepperTab>) -> some View { modifier(MenuBarInset(tab: tab)) }
 }
 
+private struct MenuSpaceKey: EnvironmentKey { static var defaultValue: CGFloat { 0 } }
+extension EnvironmentValues {
+  /// What the menu and Pepper's button cover at the bottom of a tab.
+  var menuSpace: CGFloat {
+    get { self[MenuSpaceKey.self] }
+    set { self[MenuSpaceKey.self] = newValue }
+  }
+}
+
+extension View {
+  /// For every screen opened inside a tab. The room a tab leaves for its menu does not reach what
+  /// its navigation opens, so the end of the screen would stay under it.
+  func clearsMenu() -> some View { modifier(ClearsMenu()) }
+}
+
+private struct ClearsMenu: ViewModifier {
+  @Environment(\.menuSpace) private var space
+  func body(content: Content) -> some View { content.safeAreaPadding(.bottom, space) }
+}
+
 private struct MenuBarInset: ViewModifier {
   @Binding var tab: PepperTab
   @State private var keyboard = false
+  @State private var height: CGFloat = 0
 
   func body(content: Content) -> some View {
     content
+      .environment(\.menuSpace, height)
       .toolbar(.hidden, for: .tabBar)
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        if !keyboard { MenuBar(tab: $tab) }
+        if !keyboard {
+          MenuBar(tab: $tab).onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        }
       }
       .onReceive(
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)

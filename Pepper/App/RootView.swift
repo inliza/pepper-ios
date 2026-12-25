@@ -116,6 +116,7 @@ private struct DashboardTabs: View {
       }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .menuBar($tab).tag(PepperTab.products)
     }
+    .environment(model)
     .task { await model.reload() }
     .task {
       // Pepper introduces itself once, when the app opens.

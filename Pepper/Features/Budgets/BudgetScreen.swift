@@ -94,7 +94,7 @@ struct BudgetGroupScreen: View {
       }.padding(.horizontal, 20).padding(.vertical, 12)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .navigationTitle(group.title)
+    .clearsMenu().navigationTitle(group.title)
     .refreshable { await model.reload() }
     .budgetSheets($sheet, model: model, undo: undo)
   }

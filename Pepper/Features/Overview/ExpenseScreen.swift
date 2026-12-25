@@ -244,7 +244,7 @@ struct ExpenseScreen: View {
               .expenseDetailTransition(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
           } label: {
             HStack(spacing: 11) {
-              ConceptIcon(name: expense.description, category: category, size: 38)
+              ConceptIcon(name: expense.name, category: expense.hint(category), size: 38)
               LedgerRow(item: expense, data: data, personal: true)
             }
             .contentShape(Rectangle())

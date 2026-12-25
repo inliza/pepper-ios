@@ -119,12 +119,15 @@ private struct PottsLauncher: ViewModifier {
   @State private var hidden = false
   @State private var keyboard = false
   @State private var away = false
+  @State private var height: CGFloat = 0
+  @Environment(\.menuSpace) private var menuSpace
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.dynamicTypeSize) private var size
 
   func body(content: Content) -> some View {
-    content.onPreferenceChange(HidePotts.self) { hidden = $0 }
+    content.environment(\.menuSpace, menuSpace + height)
+      .onPreferenceChange(HidePotts.self) { hidden = $0 }
       .onReceive(
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
       ) { _ in keyboard = true }
@@ -146,6 +149,7 @@ private struct PottsLauncher: ViewModifier {
             button
           }
           .padding(.trailing, 18).padding(.vertical, 10)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
           .offset(y: away ? 130 : 0).opacity(away ? 0 : 1)
           .animation(reduceMotion ? nil : .spring(duration: 0.32), value: away)
           .animation(reduceMotion ? nil : .spring(duration: 0.5), value: greeting)

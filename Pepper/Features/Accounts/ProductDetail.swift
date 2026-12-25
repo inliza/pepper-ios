@@ -33,7 +33,7 @@ struct ProductDetail: View {
       }.padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 22)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .clearsMenu().navigationTitle("").navigationBarTitleDisplayMode(.inline)
     .hidePotts(action != nil)
     .refreshable { await model.reload() }
     .safeAreaInset(edge: .top, spacing: 0) {

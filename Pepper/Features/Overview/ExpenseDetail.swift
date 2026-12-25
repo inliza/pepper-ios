@@ -1,18 +1,30 @@
 import SwiftUI
 
 struct MovementReceipt: View {
-  let expense: Movement
+  private let original: Movement
   let category: String?
   let data: Dashboard
-  var personal = true
+  let personal: Bool
+  /// With the names just saved, before the list is read again.
+  @State private var edited: Movement?
+  @State private var editing = false
   @Environment(\.dismiss) private var dismiss
+  @Environment(DashboardModel.self) private var model: DashboardModel?
+
+  init(expense: Movement, category: String?, data: Dashboard, personal: Bool = true) {
+    original = expense
+    self.category = category
+    self.data = data
+    self.personal = personal
+  }
+  private var expense: Movement { edited ?? original }
 
   var body: some View {
     ScrollView {
       VStack(spacing: 16) {
         VStack(spacing: 8) {
-          ConceptIcon(name: expense.description, category: category, size: 102)
-          Text(expense.description).font(.title3)
+          ConceptIcon(name: expense.name, category: expense.hint(category), size: 102)
+          Text(expense.name).font(.title3)
           Text(expense.receiptAmount(personal: personal))
             .font(.largeTitle.bold()).monospacedDigit()
           Text(category ?? expense.receiptType)
@@ -25,6 +37,7 @@ struct MovementReceipt: View {
         .frame(maxWidth: .infinity)
         .background(Color.pepperSand, in: ReceiptShape())
         VStack(spacing: 0) {
+          if let place = expense.place { receiptRow(place.label, value: place.name) }
           receiptRow("Fecha", value: LocalDay.text(expense.occurred_at, format: "d 'de' MMMM 'de' yyyy"))
           let account = data.accounts.first { $0.id == expense.account_id && $0.currency == expense.currency }
           if expense.destination_account_id != nil {
@@ -45,8 +58,18 @@ struct MovementReceipt: View {
         Button("Listo") { dismiss() }.buttonStyle(PepperPrimaryButton())
       }.padding(20).foregroundStyle(Color.ink)
     }
-    .background(Color.pepperHomeSurface).navigationTitle("Movimiento").navigationBarTitleDisplayMode(.inline)
+    .background(Color.pepperHomeSurface).clearsMenu().navigationTitle("Movimiento").navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
+    .toolbar {
+      if model != nil, expense.canEditWords {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Editar") { editing = true }.tint(.pepper)
+        }
+      }
+    }
+    .sheet(isPresented: $editing) {
+      if let model { MovementWordsSheet(item: expense, model: model) { edited = $0 } }
+    }
     .hidePotts()
   }
 

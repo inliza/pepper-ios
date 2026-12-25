@@ -29,7 +29,7 @@ struct ForecastView: View {
       } else {
         Text("Sin proyección disponible")
       }
-    }.pepperList().navigationTitle("Evolución")
+    }.pepperList().clearsMenu().navigationTitle("Evolución")
   }
 }
 
@@ -61,7 +61,7 @@ struct GoalsView: View {
           }
         }
       }
-    }.pepperList().navigationTitle("Metas").task {
+    }.pepperList().clearsMenu().navigationTitle("Metas").task {
       do {
         scenarios = try await repository.read("scenarios")
         for scenario in scenarios ?? [] {

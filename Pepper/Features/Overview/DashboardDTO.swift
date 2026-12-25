@@ -64,7 +64,10 @@ struct Wallet: Decodable, Identifiable, Sendable {
   var key: String { id + currency }
 }
 struct Movement: Decodable, Identifiable, Sendable {
-  let id, description, currency, kind, occurred_at: String
+  let id, currency, kind, occurred_at: String
+  var description: String
+  /// Missing in older movements and in the answers of an older server.
+  var merchant: String?
   let amount: Amount
   let personal_amount: Amount?
   var category_id: String?

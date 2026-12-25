@@ -5,10 +5,15 @@ struct AlertDraft {
   var kind: String
   var amount: String
   var currency: String
-  var description: String
+  /// Who was paid or who paid.
+  var merchant: String
+  /// What the user wants to call it. One of the two is enough.
+  var concept: String
   var date: Date
   var accountID: String
   var categoryID: String
+  /// "Transferencia de ", which the label already says.
+  private let start: String
   private let original: BankAlert
   private let originalDate: Date?
 
@@ -19,26 +24,50 @@ struct AlertDraft {
     kind = draft.kind ?? ""
     amount = draft.amount.map { "\($0.value)" } ?? ""
     currency = draft.currency ?? "DOP"
-    description = draft.description ?? ""
+    let other = Counterpart(draft.description ?? "")
+    (start, merchant) = (other.start, other.name)
+    concept = draft.concept ?? ""
     date = min(originalDate ?? now, now)
     accountID = alert.account?.id ?? draft.account_id ?? ""
     categoryID = draft.category_id ?? ""
   }
 
+  /// What a deposit or bill says of its notice. What the bank wrote stays.
+  mutating func fill(from link: NoticeLink) {
+    if kind.isEmpty, let known = link.kind { kind = known }
+    if Self.clean(merchant).isEmpty, Self.clean(concept).isEmpty { concept = link.description }
+  }
+  /// Goes back to those fields as they were.
+  mutating func take(_ other: AlertDraft) {
+    (kind, concept, accountID) = (other.kind, other.concept, other.accountID)
+  }
+
   var value: String? { ProductDraft.decimal(amount, positive: true) }
 
-  /// Same rule as the API: the text comes from an email, so it only accepts plain characters.
-  var concept: String? {
-    let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (1...100).contains(text.utf16.count),
-      text.wholeMatch(of: /[\p{L}\p{M}0-9 .,'&()#\/\-]+/) != nil,
-      text.firstMatch(of: /(?:[0-9][ \-]?){8}/) == nil
-    else { return nil }
-    return text
+  var merchantLabel: String {
+    Counterpart(original.draft.description ?? "").label(income: kind == "income")
   }
-  var conceptProblem: String? {
-    concept == nil && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      ? "Usa hasta 100 letras, números o signos simples en el concepto, sin números largos." : nil
+  private static func clean(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+  /// As it is saved, or empty.
+  private var party: String {
+    let name = Self.clean(merchant)
+    return name.isEmpty ? "" : start + name
+  }
+  /// Same rule as the API: the text comes from an email, so it only accepts plain characters.
+  private static func accepts(_ text: String) -> Bool {
+    text.isEmpty
+      || text.utf16.count <= 100
+        && text.wholeMatch(of: /[\p{L}\p{M}0-9 .,'&()#\/\-]+/) != nil
+        && text.firstMatch(of: /(?:[0-9][ \-]?){8}/) == nil
+  }
+  var wordsProblem: String? {
+    Self.accepts(party) && Self.accepts(Self.clean(concept))
+      ? nil : "Usa hasta 100 letras, números o signos simples, sin números largos."
+  }
+  private static func change(_ text: String, from old: String?) -> AlertChanges.Field {
+    text == old ?? "" ? .keep : text.isEmpty ? .clear : .set(text)
   }
 
   /// Accounts of the bank that sent the notice, in its currency and with its last digits.
@@ -57,9 +86,9 @@ struct AlertDraft {
   }
 
   func changes(now: Date = .now) -> AlertChanges? {
-    guard ["income", "expense"].contains(kind), let value, let concept, date <= now else {
-      return nil
-    }
+    guard ["income", "expense"].contains(kind), let value, wordsProblem == nil,
+      !party.isEmpty || !Self.clean(concept).isEmpty, date <= now
+    else { return nil }
     let source = original.draft
     var changes = AlertChanges()
     if kind != source.kind { changes.kind = kind }
@@ -67,7 +96,8 @@ struct AlertDraft {
       changes.amount = value
     }
     if currency != source.currency { changes.currency = currency }
-    if concept != source.description { changes.description = concept }
+    changes.description = Self.change(party, from: source.description)
+    changes.concept = Self.change(Self.clean(concept), from: source.concept)
     if originalDate.map({ abs($0.timeIntervalSince(date)) >= 1 }) ?? true {
       changes.occurred_at = date.ISO8601Format()
     }

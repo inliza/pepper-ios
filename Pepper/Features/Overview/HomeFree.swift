@@ -158,7 +158,7 @@ struct HomeInboxCard: View {
       if let alert = alerts.items.first {
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 11) {
-            ConceptIcon(name: alert.title, category: alert.isIncome ? "ingreso" : nil, size: 38)
+            ConceptIcon(name: alert.title, category: alert.draft.concept == nil ? alert.isIncome ? "ingreso" : nil : alert.draft.description, size: 38)
             VStack(alignment: .leading, spacing: 2) {
               Text(alert.title).rowName()
               Text(source(alert))

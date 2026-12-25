@@ -191,6 +191,34 @@ final class ProductsUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Cerrar Pepper"].waitForExistence(timeout: 6))
   }
 
+  @MainActor func testMovementNamesCanBeEdited() {
+    let app = launch([
+      "PEPPER_TEST_EXPENSES": """
+        [{"id":"m","account_id":"daily","currency":"DOP","description":"CAFE NUBE","merchant":"CAFE NUBE","amount":"300","personal_amount":"300","kind":"expense","occurred_at":"2026-12-20T12:00:00-04:00"},
+        {"id":"n","account_id":"daily","currency":"DOP","description":"Regalo de Ana","merchant":"TIENDA VERDE","amount":"900","personal_amount":"900","kind":"expense","occurred_at":"2026-12-19T12:00:00-04:00"}]
+        """
+    ])
+    app.menu.buttons["Movimientos"].firstMatch.tap()
+    let row = app.buttons["homeMovement-m"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    shot("Movimientos con comercio", app)
+    row.tap()
+    XCTAssertTrue(app.staticTexts["Cafe Nube"].waitForExistence(timeout: 5))
+    app.buttons["Editar"].tap()
+    let concept = app.textFields["conceptField"]
+    XCTAssertTrue(concept.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.textFields["merchantField"].value as? String, "CAFE NUBE")
+    XCTAssertFalse(app.buttons["Guardar"].isEnabled)
+    concept.tap()
+    concept.typeText("Desayuno")
+    shot("Editar movimiento", app)
+    app.buttons["Guardar"].tap()
+    XCTAssertTrue(concept.waitForNonExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Desayuno"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Comercio"].exists)
+    shot("Movimiento con concepto", app)
+  }
+
   @MainActor func testMovementsTogether() {
     let app = launch([
       "PEPPER_TEST_EXPENSES": """

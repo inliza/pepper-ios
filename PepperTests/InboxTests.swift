@@ -82,7 +82,7 @@ final class InboxTests: XCTestCase {
       draft: #"{"amount":"70.00","currency":"DOP","last_four":"0000"}"#,
       missing: #"["kind","account_id"]"#)
     XCTAssertEqual(partial.blocker(now: now), "Falta tipo y cuenta")
-    XCTAssertEqual(partial.title, "Aviso sin concepto")
+    XCTAssertEqual(partial.title, "Aviso sin comercio")
     XCTAssertEqual(partial.accountText, "·· 0000")
 
     XCTAssertNotNil(try alert(extraction: "unsupported").blocker(now: now))
@@ -170,7 +170,7 @@ final class InboxTests: XCTestCase {
     }
     XCTAssertEqual(try party("Transferencia de EMPRESA FICTICIA"), ["De", "Empresa Ficticia"])
     XCTAssertEqual(try party("Transferencia a Luis Soto"), ["Para", "Luis Soto"])
-    XCTAssertEqual(try party("Honorarios"), ["Concepto", "Honorarios"])
+    XCTAssertEqual(try party("Honorarios"), ["De", "Honorarios"])
   }
 
   func testEditSendsOnlyTheDifferences() throws {
@@ -179,11 +179,12 @@ final class InboxTests: XCTestCase {
     draft.amount = "1250,55"
     XCTAssertNil(draft.changes(now: now))
     draft.amount = "350"
-    draft.description = "  Café "
+    draft.merchant = "  Café "
+    draft.concept = "Desayuno "
     draft.categoryID = "food"
     XCTAssertEqual(
       try json(XCTUnwrap(draft.changes(now: now))),
-      ["amount": "350", "description": "Café", "category_id": "food"])
+      ["amount": "350", "description": "Café", "concept": "Desayuno", "category_id": "food"])
 
     var categorized = AlertDraft(
       try alert(
@@ -197,12 +198,64 @@ final class InboxTests: XCTestCase {
       ["occurred_at": "2025-12-20T20:30:00Z", "category_id": NSNull()])
   }
 
+  func testOneOfTheTwoNamesIsEnough() throws {
+    var draft = AlertDraft(
+      try alert(
+        draft:
+          #"{"kind":"income","amount":"5","currency":"DOP","account_id":"a","description":"Transferencia de EMPRESA FICTICIA","concept":"Clases","occurred_at":"2025-12-19T12:00:00-04:00"}"#),
+      now: now)
+    XCTAssertEqual([draft.merchantLabel, draft.merchant, draft.concept], ["De", "EMPRESA FICTICIA", "Clases"])
+    draft.merchant = "Empresa Nueva"
+    XCTAssertEqual(draft.changes(now: now)?.description, .set("Transferencia de Empresa Nueva"))
+    draft.merchant = " "
+    XCTAssertEqual(draft.changes(now: now)?.description, .clear)
+    draft.concept = ""
+    XCTAssertNil(draft.changes(now: now))
+    draft.merchant = "EMPRESA FICTICIA"
+    XCTAssertEqual(try json(XCTUnwrap(draft.changes(now: now))), ["concept": NSNull()])
+  }
+
+  func testMovementKeepsItsMerchantApart() throws {
+    func movement(_ description: String, _ merchant: String?, kind: String = "expense") throws -> Movement {
+      let place = merchant.map { "\"" + $0 + "\"" } ?? "null"
+      return try JSONDecoder().decode(
+        Movement.self,
+        from: Data(
+          #"{"id":"m","account_id":"a","currency":"DOP","kind":"\#(kind)","amount":"5","description":"\#(description)","merchant":\#(place),"occurred_at":"2025-12-19T12:00:00-04:00"}"#.utf8))
+    }
+    let plain = try movement("TIENDA VERDE", "TIENDA VERDE")
+    XCTAssertEqual(plain.name, "Tienda Verde")
+    XCTAssertNil(plain.place)
+    var words = MovementWords(plain)
+    XCTAssertEqual([words.merchant, words.concept], ["TIENDA VERDE", ""])
+    XCTAssertNil(words.body)
+    words.concept = " Regalo "
+    XCTAssertEqual(words.body, ["merchant": "TIENDA VERDE", "description": "Regalo"])
+    let named = words.applied(to: plain)
+    XCTAssertEqual([named.name, named.place?.label, named.place?.name], ["Regalo", "Comercio", "Tienda Verde"])
+    words.concept = ""
+    words.merchant = ""
+    XCTAssertNil(words.body)
+
+    let paid = try movement("Pago mensual", "Transferencia de EMPRESA FICTICIA", kind: "income")
+    XCTAssertEqual([paid.place?.label, paid.place?.name], ["De", "Empresa Ficticia"])
+    var payer = MovementWords(paid)
+    payer.concept = ""
+    XCTAssertEqual(payer.applied(to: paid).description, "Transferencia de EMPRESA FICTICIA")
+    XCTAssertNil(try movement("Almuerzo", nil).place)
+  }
+
   func testInvalidEditsAreRejected() throws {
     let base = AlertDraft(try alert(), now: now)
     for text in ["", "<b>Hola</b>", "Cuenta 1234 5678", String(repeating: "a", count: 101)] {
       var draft = base
-      draft.description = text
+      draft.merchant = text
       XCTAssertNil(draft.changes(now: now), text)
+      if !text.isEmpty {
+        draft = base
+        draft.concept = text
+        XCTAssertNil(draft.changes(now: now), text)
+      }
     }
     for amount in ["0", "", "1.234", "-5"] {
       var draft = base
@@ -299,5 +352,28 @@ final class InboxTests: XCTestCase {
     XCTAssertEqual(model.items?.count, 0)
     let pages = await api.pages
     XCTAssertEqual(pages, ["pending-1", "pending-2", "accepted-1"])
+  }
+
+  func testLinkCompletesWhatTheBankDidNotSay() throws {
+    let link = try JSONDecoder().decode(
+      NoticeLink.self,
+      from: Data(
+        #"{"kind":"income","account_id":"u","ref":{"income_schedule_id":"s","expected_on":"2025-12-20"},"description":"Clases","due_on":"2025-12-20","amount":"2000.00","currency":"DOP","likely":true,"settles":true}"#.utf8))
+    let bare = try alert(
+      draft: #"{"amount":"1800.00","currency":"DOP","occurred_at":"2025-12-20T22:10:00-04:00"}"#,
+      missing: #"["kind","description","account_id"]"#)
+    XCTAssertEqual(bare.question(about: link), "¿Es tu Clases?")
+    var draft = AlertDraft(bare)
+    let empty = draft
+    XCTAssertNil(draft.changes(now: now))
+    draft.fill(from: link)
+    XCTAssertEqual(draft.changes(now: now)?.kind, "income")
+    XCTAssertEqual(draft.changes(now: now)?.concept, .set("Clases"))
+    XCTAssertEqual(draft.changes(now: now)?.description, .keep)
+    draft.take(empty)
+    XCTAssertEqual([draft.kind, draft.concept], ["", ""])
+    var written = AlertDraft(try alert())
+    written.fill(from: link)
+    XCTAssertEqual([written.kind, written.merchant, written.concept], ["expense", "Tienda Verde", ""])
   }
 }

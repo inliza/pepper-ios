@@ -27,13 +27,13 @@ struct HomeMovementRow: View {
             .background(Color.pepperMintStrong, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityHidden(true)
         } else {
-          ConceptIcon(name: item.description, category: item.kind == "income" ? "ingreso" : nil, size: 38)
+          ConceptIcon(name: item.name, category: item.hint(), size: 38)
         }
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
           : AnyLayout(HStackLayout())
         layout {
           VStack(alignment: .leading, spacing: 2) {
-            Text(item.description).rowName()
+            Text(item.name).rowName()
             Text(subtitle).font(.footnote).foregroundStyle(Color.welcomeCaption)
           }
           Spacer(minLength: 4)
@@ -52,7 +52,10 @@ struct HomeMovementRow: View {
     let date = LocalDay.near(item.occurred_at)
     if item.isThirdPartyMovement { return date + " · Dinero de terceros" }
     let account = data.accounts.first { $0.id == item.account_id && $0.currency == item.currency }
-    return [date, account?.titled].compactMap { $0 }.joined(separator: " · ")
+    // The digits stay beside the name of their account when the line breaks.
+    let titled = account?.titled.replacingOccurrences(of: " ··", with: "\u{a0}··")
+      .replacingOccurrences(of: "·· ", with: "··\u{a0}")
+    return [item.place?.name, date, titled].compactMap { $0 }.joined(separator: " · ")
   }
 
   /// Money that only changes place has a symbol. Purchases and income have a drawing.
@@ -101,7 +104,7 @@ struct HomeGoalDetail: View {
         NavigationLink("Ver todas las metas") { GoalsView(repository: repository) }
       }.padding(20)
     }
-    .background(Color.pepperHomeSurface).navigationTitle("Meta").navigationBarTitleDisplayMode(.inline)
+    .background(Color.pepperHomeSurface).clearsMenu().navigationTitle("Meta").navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .hidePotts()
   }

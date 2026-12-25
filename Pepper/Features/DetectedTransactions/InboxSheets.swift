@@ -7,9 +7,20 @@ struct AlertReviewSheet: View {
   @State private var confirmDistinct = false
   @State private var chosen: String?
 
+  /// `link` is what was already chosen while completing the notice.
+  init(
+    alert: BankAlert, model: InboxModel, link: NoticeLink.Ref? = nil,
+    finished: @escaping () -> Void
+  ) {
+    self.alert = alert
+    self.model = model
+    self.finished = finished
+    _chosen = State(initialValue: link.flatMap { ref in alert.links?.first { $0.ref == ref }?.key })
+  }
+
   private var noun: String { alert.isIncome ? "ingreso" : "gasto" }
   private var links: [NoticeLink] { alert.links ?? [] }
-  private var link: NoticeLink? { links.first { key($0) == chosen } }
+  private var link: NoticeLink? { links.first { $0.key == chosen } }
 
   var body: some View {
     PepperSheet(
@@ -20,8 +31,8 @@ struct AlertReviewSheet: View {
       note: alert.isIncome && !alert.hasMatches ? BankAlert.ownMoney : nil
     ) {
       LinkHero(
-        art: alert.isIncome ? .coin : .concept(alert.party.name, category: nil),
-        from: .notice, to: link.map(art))
+        art: alert.isIncome ? .coin : .concept(alert.title, category: alert.draft.description),
+        from: .notice, to: link.map(alert.art))
       if let amount = alert.draft.amount, let currency = alert.draft.currency {
         LinkFigure(caption: caption, amount: amount, currency: currency).padding(.bottom, 14)
       }
@@ -33,6 +44,10 @@ struct AlertReviewSheet: View {
         LinkFact(
           tile: ConceptArt.initial(alert.party.name) ?? "·", label: alert.party.label,
           text: alert.party.name)
+        if let concept = alert.draft.concept, alert.draft.description != nil {
+          BudgetLine().padding(.leading, 49)
+          LinkFact(tile: ConceptArt.initial(concept) ?? "·", label: "Concepto", text: concept)
+        }
       }.pepperCard()
       if alert.hasMatches { matches }
       LinkRow(
@@ -65,21 +80,7 @@ struct AlertReviewSheet: View {
       + (alert.hasMatches ? alert.dateText ?? "" : alert.day)
   }
 
-  private func key(_ link: NoticeLink) -> String {
-    link.ref.commitment_id ?? (link.ref.income_schedule_id ?? "") + "/" + link.due_on
-  }
-  private func art(_ link: NoticeLink) -> LinkArt {
-    .concept(link.description, category: alert.isIncome ? "ingreso" : nil)
-  }
-  private var options: [LinkOption] {
-    links.map { link in
-      LinkOption(
-        id: key(link), name: link.description,
-        detail: link.amount.text(link.currency) + " · " + LocalDay.text(link.due_on, format: "d MMM"),
-        art: art(link), likely: link.likely,
-        question: alert.question(about: link), answer: "Va con " + link.description)
-    }
-  }
+  private var options: [LinkOption] { links.map(alert.option) }
 
   @ViewBuilder private var matches: some View {
     Text("Mismo monto y cuenta, con menos de 24 horas de diferencia")
@@ -89,7 +90,7 @@ struct AlertReviewSheet: View {
       match(item.description, "Ya registrado", item.occurred_at, item.amount.text(item.currency))
     }
     ForEach(alert.pending_matches, id: \.code) { item in
-      match(item.description ?? "Sin concepto", "Otro aviso pendiente", item.occurred_at, nil)
+      match(item.description ?? "Sin comercio", "Otro aviso pendiente", item.occurred_at, nil)
     }
   }
 
@@ -129,35 +130,54 @@ struct AlertEditSheet: View {
   let model: InboxModel
   let data: Dashboard?
   let repository: DashboardRepository
+  /// Says what the notice goes with once nothing is missing, to review it right away.
+  let completed: (NoticeLink.Ref?) async -> Void
   let finished: () -> Void
   @State private var draft: AlertDraft
+  @State private var chosen: String?
+  @State private var before: AlertDraft?
+  @State private var continuing = false
   @State private var categories: [ExpenseCategory] = []
 
   init(
     alert: BankAlert, bank: String, model: InboxModel, data: Dashboard?,
-    repository: DashboardRepository, finished: @escaping () -> Void
+    repository: DashboardRepository, completed: @escaping (NoticeLink.Ref?) async -> Void,
+    finished: @escaping () -> Void
   ) {
     self.alert = alert
     self.bank = bank
     self.model = model
     self.data = data
     self.repository = repository
+    self.completed = completed
     self.finished = finished
     _draft = State(initialValue: AlertDraft(alert))
   }
 
   private var accounts: [Wallet] { draft.accounts(data?.accounts ?? [], banks: data?.banks ?? []) }
+  private var incomplete: Bool { !alert.missing.isEmpty && !alert.isUnsupported }
+  private var ready: Bool { incomplete && draft.changes() != nil && !draft.accountID.isEmpty }
+  /// Only while something is missing: a complete notice asks when it is reviewed.
+  private var links: [NoticeLink] {
+    guard incomplete, !alert.hasMatches else { return [] }
+    return (alert.links ?? []).filter {
+      $0.currency == draft.currency && (draft.kind.isEmpty || ($0.kind ?? draft.kind) == draft.kind)
+    }
+  }
+  private var link: NoticeLink? { links.first { $0.key == chosen } }
   private var options: [ExpenseCategory] { AlertDraft.categories(categories, kind: draft.kind) }
 
   var body: some View {
     PepperSheet(
-      title: "Editar aviso", action: "Guardar cambios", saving: model.saving,
-      disabled: draft.changes() == nil, message: draft.conceptProblem ?? model.error,
+      title: incomplete ? "Completar aviso" : "Editar aviso",
+      action: ready ? "Continuar" : "Guardar cambios", saving: model.saving || continuing,
+      disabled: draft.changes() == nil, message: draft.wordsProblem ?? model.error,
       submit: { Task { await save() } }
     ) {
       PepperAmount(label: "Monto", currency: draft.currency, amount: $draft.amount)
-        .padding(.bottom, 18)
-      PepperRow(label: "Concepto") { TextField("Requerido", text: $draft.description) }
+        .padding(.bottom, links.contains(where: \.likely) || link != nil ? 10 : 18)
+      PepperNudge(options: links.map(alert.option), chosen: $chosen).padding(.bottom, 14)
+      WordFields(label: draft.merchantLabel, merchant: $draft.merchant, concept: $draft.concept)
       PepperRow(label: "Tipo") {
         Picker("Tipo", selection: $draft.kind) {
           if draft.kind.isEmpty { Text("Elige").tag("") }
@@ -188,6 +208,11 @@ struct AlertEditSheet: View {
       PepperRow(label: "Fecha") {
         DatePicker("Fecha", selection: $draft.date, in: ...Date.now).labelsHidden()
       }
+      LinkRow(
+        options: links.map(alert.option),
+        title: draft.kind.isEmpty ? "Asociar a un cobro o pago"
+          : draft.kind == "income" ? "Asociar a un cobro" : "Asociar a un pago",
+        other: "Elegir otro", chosen: $chosen)
       Text(footer).font(.footnote).foregroundStyle(Color.welcomeCaption)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
     }
@@ -195,6 +220,7 @@ struct AlertEditSheet: View {
     .task { categories = await repository.expenseReferenceData().categories ?? [] }
     .onAppear(perform: matchAccount)
     .onChange(of: draft.currency) { matchAccount() }
+    .onChange(of: chosen) { fill() }
     .onChange(of: draft.kind) {
       matchAccount()
       let ids = options.flatMap { [$0.id] + ($0.subcategories ?? []).map(\.id) }
@@ -208,6 +234,23 @@ struct AlertEditSheet: View {
     return "Agrega en Productos una cuenta de \(bank)\(digits) en \(draft.currency) para poder registrar este aviso."
   }
 
+  /// Takes from the deposit or bill what the bank did not say, and gives it back when it is removed.
+  private func fill() {
+    if let before {
+      draft.take(before)
+      self.before = nil
+    }
+    guard let link = (alert.links ?? []).first(where: { $0.key == chosen }) else { return }
+    before = draft
+    draft.fill(from: link)
+    if !accounts.contains(where: { $0.id == draft.accountID }),
+      accounts.contains(where: { $0.id == link.account_id })
+    {
+      draft.accountID = link.account_id ?? ""
+    }
+    matchAccount()
+  }
+
   /// Drops an account that no longer fits and selects the only possible one.
   private func matchAccount() {
     if accounts.contains(where: { $0.id == draft.accountID }) { return }
@@ -216,8 +259,13 @@ struct AlertEditSheet: View {
 
   private func save() async {
     guard let changes = draft.changes() else { return }
+    let (complete, ref) = (ready, link?.ref)
     let outcome = await model.resolve(
       .edit(alert, changes), success: "Cambios guardados. El aviso sigue pendiente.")
-    if outcome != .failed { finished() }
+    guard outcome != .failed else { return }
+    guard outcome == .done, complete else { return finished() }
+    continuing = true
+    await completed(ref)
+    continuing = false
   }
 }

@@ -2,10 +2,10 @@ import SwiftUI
 
 struct InboxView: View {
   private enum Sheet: Identifiable {
-    case review(BankAlert), edit(BankAlert)
+    case review(BankAlert, NoticeLink.Ref? = nil), edit(BankAlert)
     var id: String {
       switch self {
-      case .review(let alert): "review-" + alert.code
+      case .review(let alert, _): "review-" + alert.code
       case .edit(let alert): "edit-" + alert.code
       }
     }
@@ -47,7 +47,7 @@ struct InboxView: View {
       .padding(.horizontal, 20).padding(.vertical, 12)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .navigationTitle("Bandeja").navigationBarTitleDisplayMode(.inline)
+    .clearsMenu().navigationTitle("Bandeja").navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         NavigationLink {
@@ -63,12 +63,13 @@ struct InboxView: View {
     .hidePotts(sheet != nil || discarding != nil)
     .sheet(item: $sheet) { item in
       switch item {
-      case .review(let alert):
-        AlertReviewSheet(alert: alert, model: model, finished: finish)
+      case .review(let alert, let link):
+        AlertReviewSheet(alert: alert, model: model, link: link, finished: finish)
       case .edit(let alert):
         AlertEditSheet(
           alert: alert, bank: bank(alert), model: model, data: dashboard.data,
-          repository: dashboard.repository, finished: finish)
+          repository: dashboard.repository,
+          completed: { link in await proceed(alert.code, link) }, finished: finish)
       }
     }
     .confirmationDialog(
@@ -126,6 +127,13 @@ struct InboxView: View {
     let outcome = await model.resolve(.discard(alert), success: "Aviso descartado.")
     if outcome != .failed { await refresh() }
   }
+  /// The notice is complete, so its review comes next. The balance has not changed yet.
+  private func proceed(_ code: String, _ link: NoticeLink.Ref?) async {
+    await model.load()
+    guard let alert = model.items?.first(where: { $0.code == code }), alert.blocker() == nil
+    else { return finish() }
+    open(.review(alert, link))
+  }
   /// The notice was resolved or is out of date, so its sheet no longer applies.
   private func finish() {
     sheet = nil
@@ -153,7 +161,7 @@ private struct AlertCard: View {
       layout {
         VStack(alignment: .leading, spacing: 3) {
           Text(alert.title)
-          Text([alert.accountText ?? bank, alert.dateText].compactMap { $0 }
+          Text([place, alert.accountText ?? bank, alert.dateText].compactMap { $0 }
             .joined(separator: " · "))
             .font(.footnote).foregroundStyle(Color.welcomeCaption)
         }
@@ -185,6 +193,11 @@ private struct AlertCard: View {
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
     .background(Color.pepperSoft, in: RoundedRectangle(cornerRadius: 22))
     .accessibilityElement(children: .contain).accessibilityIdentifier("alert-" + alert.code)
+  }
+
+  /// The title is the concept, when there is one.
+  private var place: String? {
+    alert.draft.concept == nil || alert.draft.description == nil ? nil : alert.party.name
   }
 
   @ViewBuilder private func primary(blocked: Bool) -> some View {

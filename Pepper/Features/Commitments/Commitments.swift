@@ -78,7 +78,7 @@ struct PaymentsList: View {
         }
       }.padding(.horizontal, 20)
     }
-    .navigationTitle("Pagos").navigationBarTitleDisplayMode(.inline).refreshable { await model.reload() }
+    .clearsMenu().navigationTitle("Pagos").navigationBarTitleDisplayMode(.inline).refreshable { await model.reload() }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Button { adding = true } label: { Image(systemName: "plus") }

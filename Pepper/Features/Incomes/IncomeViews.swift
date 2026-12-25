@@ -89,7 +89,7 @@ struct IncomesList: View {
           }.buttonStyle(.plain)
         }
       }.padding(18)
-    }.background(Color.pepperHomeSurface).navigationTitle("Ingresos recurrentes")
+    }.background(Color.pepperHomeSurface).clearsMenu().navigationTitle("Ingresos recurrentes")
       .navigationBarTitleDisplayMode(.inline)
       .refreshable { await store.reload() }
   }
@@ -157,7 +157,7 @@ struct IncomeDetail: View {
             }.interactiveDismissDisabled(store.saving)
           }
       }
-    }.hidePotts(stopping || selecting || editing).background(Color.pepperHomeSurface).navigationTitle(
+    }.hidePotts(stopping || selecting || editing).background(Color.pepperHomeSurface).clearsMenu().navigationTitle(
       "Ingreso recurrente"
     )
     .navigationBarTitleDisplayMode(.inline)
