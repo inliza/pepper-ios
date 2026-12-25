@@ -64,7 +64,7 @@ struct InboxView: View {
     .sheet(item: $sheet) { item in
       switch item {
       case .review(let alert):
-        AlertReviewSheet(alert: alert, bank: bank(alert), model: model, finished: finish)
+        AlertReviewSheet(alert: alert, model: model, finished: finish)
       case .edit(let alert):
         AlertEditSheet(
           alert: alert, bank: bank(alert), model: model, data: dashboard.data,

@@ -60,7 +60,7 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Aviso descartado."].waitForExistence(timeout: 5))
 
     app.buttons["Revisar"].tap()
-    XCTAssertTrue(app.buttons["Confirmar ingreso propio"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Confirmar ingreso"].waitForExistence(timeout: 5))
     app.buttons["Cerrar"].firstMatch.tap()
 
     app.buttons["Aceptados"].tap()
@@ -69,6 +69,143 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["TotalEnergies"].waitForExistence(timeout: 5))
     app.navigationBars["Bandeja"].buttons.firstMatch.tap()
     XCTAssertTrue(app.buttons["Bandeja, 1 por revisar"].waitForExistence(timeout: 5))
+  }
+
+  /// Invented data: a deposit that came short, a bill that cost more and a purchase like nothing else.
+  @MainActor private func launchWithLinks() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    let zone = TimeZone(identifier: "America/Santo_Domingo")!
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = zone
+    format.dateFormat = "yyyy-MM-dd"
+    let today = format.string(from: .now)
+    app.launchEnvironment["PEPPER_TEST_CATALOG"] = #"[{"id":"p","name":"Popular","code":"BPD"}]"#
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] =
+      #"[{"id":"u","name":"Ahorro","kind":"bank","currency":"USD","balance":"900","personal_balance":"900","institution_id":"p","last_four_digits":"5530"},{"id":"a","name":"Diaria","kind":"bank","currency":"DOP","balance":"9000","personal_balance":"9000","institution_id":"p","last_four_digits":"1911"}]"#
+    app.launchEnvironment["PEPPER_TEST_DEPOSITS"] = """
+      [{"income_schedule_id":"s","description":"Pago mensual","currency":"USD","expected_on":"\(today)","amount":"2000","transaction_id":null,"account_id":"u"}]
+      """
+    app.launchEnvironment["PEPPER_TEST_PAYMENTS"] = """
+      [{"id":"i","currency":"DOP","description":"Internet","due_date":"\(today)","remaining":"2500","paid":"0","amount":"2500","overdue":false,"included":true,"source":"recurring"}]
+      """
+    func notice(_ code: String, _ kind: String, _ amount: String, _ currency: String, _ name: String, _ links: String) -> String {
+      let (id, account, digits) = currency == "USD" ? ("u", "Ahorro", "5530") : ("a", "Diaria", "1911")
+      return """
+        {"code":"\(code)","bank":"BPD","version":1,"status":"pending","extraction":"rules",
+        "draft":{"kind":"\(kind)","amount":"\(amount)","currency":"\(currency)","description":"\(name)","last_four":"\(digits)","account_id":"\(id)","occurred_at":"\(today)T00:01:00-04:00"},
+        "account":{"id":"\(id)","name":"\(account)","kind":"bank","last_four_digits":"\(digits)"},"candidates":[],
+        "missing":[],"pending_matches":[],"possible_duplicates":[],"links":[\(links)]}
+        """
+    }
+    func bill(_ likely: Bool) -> String {
+      """
+      {"ref":{"commitment_id":"i"},"description":"Internet","due_on":"\(today)","amount":"2500.00","currency":"DOP","likely":\(likely),"settles":true,"category_id":null}
+      """
+    }
+    app.launchEnvironment["PEPPER_TEST_INBOX"] =
+      "["
+      + [
+        notice(
+          "BBBBBBB1", "income", "1800.00", "USD", "Transferencia de EMPRESA FICTICIA",
+          """
+          {"ref":{"income_schedule_id":"s","expected_on":"\(today)"},"description":"Pago mensual","due_on":"\(today)","amount":"2000.00","currency":"USD","likely":true,"settles":true,"category_id":null}
+          """),
+        notice("BBBBBBB2", "expense", "2650.00", "DOP", "FIBRA EJEMPLO", bill(true)),
+        notice("BBBBBBB3", "expense", "850.00", "DOP", "Mueblería Ejemplo", bill(false)),
+      ].joined(separator: ",") + "]"
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    return app
+  }
+
+  @MainActor private func openInbox(_ app: XCUIApplication, _ label: String) {
+    let link = app.buttons[label]
+    XCTAssertTrue(link.waitForExistence(timeout: 8))
+    for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+    link.tap()
+    XCTAssertTrue(app.navigationBars["Bandeja"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func testPepperSuggestsWhatANoticePays() {
+    let app = launchWithLinks()
+    openInbox(app, "Bandeja, 3 por revisar")
+    let income = app.otherElements["alert-BBBBBBB1"].buttons["Revisar"]
+    XCTAssertTrue(income.waitForExistence(timeout: 5))
+    income.tap()
+    let question = app.staticTexts["Se parece a este cobro, con US$200 menos. ¿Lo asocio?"]
+    XCTAssertTrue(question.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Pago mensual'")).firstMatch.exists)
+    capture(app, "Aviso sugerido")
+    app.buttons["Asociar"].tap()
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Quedará como recibido'")).firstMatch.waitForExistence(timeout: 3))
+    Thread.sleep(forTimeInterval: 1.2)
+    capture(app, "Aviso asociado")
+    app.buttons["Quitar"].tap()
+    let manual = app.buttons["Asociar a un cobro"]
+    XCTAssertTrue(manual.waitForExistence(timeout: 3))
+    capture(app, "Aviso sin asociar")
+    manual.tap()
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pago mensual'")).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    capture(app, "Lista de cobros")
+    row.tap()
+    XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 5))
+    app.buttons["Confirmar ingreso"].tap()
+    XCTAssertTrue(app.staticTexts["Registrado con Pago mensual."].waitForExistence(timeout: 5))
+
+    let other = app.otherElements["alert-BBBBBBB3"].buttons["Revisar"]
+    for _ in 0..<4 where !other.isHittable { app.swipeUp() }
+    other.tap()
+    XCTAssertTrue(app.buttons["Asociar a un pago"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Asociar"].exists)
+    capture(app, "Aviso sin parecido")
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado."].waitForExistence(timeout: 5))
+  }
+
+  @MainActor func testDepositAndBillUseTheirNotice() {
+    let app = launchWithLinks()
+    XCTAssertTrue(app.menu.buttons["Movimientos"].firstMatch.waitForExistence(timeout: 8))
+    app.menu.buttons["Movimientos"].firstMatch.tap()
+    app.buttons["Ingresos"].firstMatch.tap()
+    let received = app.buttons["Ya lo recibí"]
+    XCTAssertTrue(received.waitForExistence(timeout: 8))
+    received.tap()
+    let use = app.buttons["Usar este aviso"]
+    XCTAssertTrue(use.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Te llegó un aviso parecido, con US$200 menos. ¿Es este?"].exists)
+    capture(app, "Cobro sugerido")
+    use.tap()
+    XCTAssertTrue(app.staticTexts["US$1,800"].firstMatch.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.textFields["Monto recibido"].exists)
+    Thread.sleep(forTimeInterval: 1.2)
+    capture(app, "Cobro con aviso")
+    app.buttons["Confirmar ingreso"].tap()
+    XCTAssertTrue(app.staticTexts["Ingreso registrado en Ahorro."].waitForExistence(timeout: 8))
+
+    app.menu.buttons["Presupuesto"].firstMatch.tap()
+    let all = app.buttons["Todos los pagos"]
+    XCTAssertTrue(all.waitForExistence(timeout: 8))
+    for _ in 0..<6 where !all.isHittable { app.swipeUp() }
+    all.tap()
+    let bill = app.buttons["payment-i"]
+    XCTAssertTrue(bill.waitForExistence(timeout: 8))
+    for _ in 0..<6 where !bill.isHittable { app.swipeUp() }
+    bill.tap()
+    XCTAssertTrue(use.waitForExistence(timeout: 8))
+    capture(app, "Pago sugerido")
+    for _ in 0..<4 where !use.isHittable { app.swipeUp() }
+    use.tap()
+    XCTAssertTrue(app.staticTexts["RD$2,650"].firstMatch.waitForExistence(timeout: 3))
+    Thread.sleep(forTimeInterval: 1.2)
+    capture(app, "Pago con aviso")
+    let review = app.buttons["Revisar y registrar"]
+    for _ in 0..<4 where !review.isHittable { app.swipeUp() }
+    review.tap()
+    app.buttons["Registrar pago"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["Pago registrado."].waitForExistence(timeout: 8))
   }
 
   @MainActor func testSetsUpMailForwarding() {

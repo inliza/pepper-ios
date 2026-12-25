@@ -242,7 +242,7 @@ struct PaymentSheet: View {
 private struct CommitmentPaymentSheet: View {
   let bill: Payment
   let model: DashboardModel
-  let saved: (PostedTransaction, Decimal) -> Void
+  let saved: (PostedTransaction?, Decimal) -> Void
   let cancelled: (String) -> Void
   @State private var cancelling = false
   @State private var requestID = UUID().uuidString
@@ -254,7 +254,23 @@ private struct CommitmentPaymentSheet: View {
   @State private var confirm = false
   @State private var saving = false
   @State private var error: String?
+  @State private var inbox: InboxModel
+  @State private var chosen: String?
   @Environment(\.dismiss) private var dismiss
+
+  init(
+    bill: Payment, model: DashboardModel, saved: @escaping (PostedTransaction?, Decimal) -> Void,
+    cancelled: @escaping (String) -> Void
+  ) {
+    self.bill = bill
+    self.model = model
+    self.saved = saved
+    self.cancelled = cancelled
+    _inbox = State(initialValue: InboxModel(api: model.repository))
+  }
+
+  private var notices: NoticeChoice { NoticeChoice(bill.link, in: inbox.items) }
+  private var notice: BankAlert? { notices.alert(chosen) }
 
   private var posting: CommitmentPosting {
     CommitmentPosting(bill: bill, accounts: model.data?.accounts ?? [])
@@ -266,13 +282,29 @@ private struct CommitmentPaymentSheet: View {
   }
 
   var body: some View {
-    PepperSheet(title: bill.description, saving: saving, message: error, menu: options) {
-      ConceptIcon(name: bill.description, category: bill.kindOfConcept, size: 94)
-      PepperAmount(label: "Monto a pagar", currency: bill.currency, amount: $amount, suggested: true)
-      Text("Vence el " + LocalDay.text(bill.due_date, format: "d 'de' MMMM"))
-        .font(.subheadline).foregroundStyle(Color.welcomeCaption)
-      balance.padding(.bottom, 14)
-      accountPicker(label: "Sale de", accounts: posting.sources, selection: $sourceKey)
+    let notices = notices
+    let art = LinkArt.concept(bill.description, category: bill.kindOfConcept)
+    PepperSheet(
+      title: bill.description, saving: saving || inbox.saving, message: error ?? inbox.error,
+      menu: options
+    ) {
+      LinkHero(art: art, from: art, to: notice == nil ? nil : .notice)
+      if let notice, let amount = notice.draft.amount {
+        LinkFigure(
+          caption: "Pagado el " + notice.day + ", según tu banco", amount: amount,
+          currency: bill.currency
+        ).padding(.top, 8).padding(.bottom, 14)
+        notice.accountFact("Pagado con").pepperCard()
+      } else {
+        PepperAmount(label: "Monto a pagar", currency: bill.currency, amount: $amount, suggested: true)
+        Text("Vence el " + LocalDay.text(bill.due_date, format: "d 'de' MMMM"))
+          .font(.subheadline).foregroundStyle(Color.welcomeCaption)
+        balance.padding(.bottom, 14)
+        accountPicker(label: "Sale de", accounts: posting.sources, selection: $sourceKey)
+      }
+      PepperLink(
+        options: notices.options, action: "Usar este aviso", manual: "Usar un aviso de la Bandeja",
+        chosen: $chosen)
       if posting.savings {
         accountPicker(label: "Cuenta de ahorro", accounts: posting.savingsAccounts, selection: $destinationKey)
       }
@@ -280,11 +312,11 @@ private struct CommitmentPaymentSheet: View {
         PepperAmount(label: "Capital pagado", currency: bill.currency, amount: $principal)
           .padding(.vertical, 10)
       }
-      if let source, let balance = source.personal_balance, ["bank", "cash"].contains(source.kind) {
+      if notice == nil, let source, let balance = source.personal_balance, ["bank", "cash"].contains(source.kind) {
         LabeledContent("Saldo propio después", value: Amount(value: balance.value - (paid ?? 0)).text(bill.currency))
           .padding(.vertical, 10)
       }
-      if posting.sources.isEmpty {
+      if notice == nil, posting.sources.isEmpty {
         Text("No hay una cuenta compatible para registrar este pago.")
           .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.vertical, 8)
       }
@@ -297,7 +329,7 @@ private struct CommitmentPaymentSheet: View {
         Text("Desliza para registrar el pago").font(.subheadline)
         Slider(value: $position, in: 0...1, onEditingChanged: { editing in
           if !editing {
-            if position >= 0.92 && payload != nil { confirm = true }
+            if position >= 0.92 && ready { confirm = true }
             position = 0
           }
         }).tint(Color.pepper)
@@ -306,10 +338,11 @@ private struct CommitmentPaymentSheet: View {
           .frame(minHeight: 44)
       }
       .padding(12).background(Color.pepperChartSurface, in: RoundedRectangle(cornerRadius: 24))
-      .padding(.top, 12).disabled(payload == nil)
+      .padding(.top, 12).disabled(!ready)
       Text("Popps registra el pago en tu historial.")
         .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.top, 9)
     }
+    .task { await inbox.load() }
     .onAppear {
       if amount.isEmpty { amount = full }
       if posting.sources.count == 1 { sourceKey = posting.sources.first?.key ?? "" }
@@ -322,7 +355,7 @@ private struct CommitmentPaymentSheet: View {
       Text(cancelMessage)
     }
     .confirmationDialog("¿Registrar este pago?", isPresented: $confirm, titleVisibility: .visible) {
-      Button("Registrar pago") { Task { await submit() } }
+      Button("Registrar pago") { Task { if let notice { await accept(notice) } else { await submit() } } }
       Button("Cancelar", role: .cancel) {}
     } message: {
       Text(confirmation)
@@ -332,7 +365,15 @@ private struct CommitmentPaymentSheet: View {
   private var full: String { NSDecimalNumber(decimal: bill.remaining.value).stringValue }
   private var paid: Decimal? { posting.paying(amount) }
   private var left: Decimal { bill.remaining.value - (paid ?? 0) }
+  private var ready: Bool { notice != nil || payload != nil }
   private var confirmation: String {
+    if let notice, let link = notice.link(to: bill.link) {
+      return [notice.draft.amount?.text(bill.currency), notice.accountText]
+        .compactMap { $0 }.joined(separator: " · ") + "\n" + notice.result(with: link) + "."
+    }
+    return manualConfirmation
+  }
+  private var manualConfirmation: String {
     Amount(value: paid ?? 0).text(bill.currency) + (source.map { " · " + $0.name } ?? "")
       + (left > 0 ? "\nQuedarán " + Amount(value: left).text(bill.currency) + " pendientes." : "")
   }
@@ -388,6 +429,23 @@ private struct CommitmentPaymentSheet: View {
 
   private func accountPicker(label: String, accounts: [Wallet], selection: Binding<String>) -> some View {
     AccountPicker(label: label, accounts: accounts, data: model.data, selection: selection)
+  }
+
+  /// Accepting the notice records the payment, so the money is counted once.
+  private func accept(_ notice: BankAlert) async {
+    guard let link = notice.link(to: bill.link) else { return }
+    let paid = notice.draft.amount?.value ?? 0
+    error = nil
+    switch await inbox.resolve(.accept(notice, link: link.ref), success: "") {
+    case .done:
+      saved(nil, link.settles ? 0 : link.amount.value - paid)
+      dismiss()
+      await model.reload()
+    case .changed:
+      chosen = nil
+      await inbox.load()
+    case .failed: break
+    }
   }
 
   private func submit() async {

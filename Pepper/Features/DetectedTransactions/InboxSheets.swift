@@ -2,30 +2,44 @@ import SwiftUI
 
 struct AlertReviewSheet: View {
   let alert: BankAlert
-  let bank: String
   let model: InboxModel
   let finished: () -> Void
   @State private var confirmDistinct = false
+  @State private var chosen: String?
 
   private var noun: String { alert.isIncome ? "ingreso" : "gasto" }
+  private var links: [NoticeLink] { alert.links ?? [] }
+  private var link: NoticeLink? { links.first { key($0) == chosen } }
 
   var body: some View {
     PepperSheet(
-      title: alert.hasMatches ? "Comparar movimientos" : "Revisar movimiento",
-      action: alert.hasMatches ? "Es el mismo · Descartar aviso"
-        : alert.isIncome ? "Confirmar ingreso propio" : "Confirmar gasto",
+      title: alert.hasMatches ? "Comparar movimientos" : "Revisar aviso",
+      action: alert.hasMatches ? "Es el mismo · Descartar aviso" : "Confirmar " + noun,
       saving: model.saving, message: model.error,
       submit: { Task { await (alert.hasMatches ? discard() : accept()) } }
     ) {
-      Text(alert.amountText ?? "").font(.largeTitle.bold()).monospacedDigit()
-        .minimumScaleFactor(0.6).padding(.vertical, 14)
-      PepperRow(label: "Concepto") { Text(alert.title) }
-      PepperRow(label: alert.isIncome ? "Destino" : "Pagado con") { Text(alert.accountText ?? "") }
-      PepperRow(label: "Fecha") { Text(alert.dateText ?? "") }
-      PepperRow(label: "Banco") { Text(bank) }
+      LinkHero(
+        art: alert.isIncome ? .coin : .concept(alert.party.name, category: nil),
+        from: .notice, to: link.map(art))
+      if let amount = alert.draft.amount, let currency = alert.draft.currency {
+        LinkFigure(caption: caption, amount: amount, currency: currency).padding(.bottom, 14)
+      }
+      VStack(spacing: 8) {
+        alert.accountFact(alert.isIncome ? "Entró en" : "Pagado con")
+        BudgetLine().padding(.leading, 49)
+        LinkFact(
+          tile: ConceptArt.initial(alert.party.name) ?? "·", label: alert.party.label,
+          text: alert.party.name)
+      }.pepperCard()
       if alert.hasMatches { matches }
-      if alert.isIncome {
-        hint("Confirma solo si el dinero es tuyo. Si es de otra persona, descarta el aviso y regístralo como dinero de terceros.")
+      PepperLink(
+        options: options, action: "Asociar",
+        manual: alert.isIncome ? "Asociar a un cobro" : "Asociar a un pago",
+        chosen: $chosen, suggests: !alert.hasMatches)
+      if alert.isIncome, link == nil {
+        Text("Confirma solo si el dinero es tuyo. Si es de otra persona, descarta el aviso y regístralo como dinero de terceros.")
+          .font(.footnote).foregroundStyle(Color.welcomeCaption)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.top, 12)
       }
       if alert.hasMatches {
         Button(alert.isIncome ? "Es otro ingreso propio" : "Es otro gasto") {
@@ -40,6 +54,34 @@ struct AlertReviewSheet: View {
       Button("Cancelar", role: .cancel) {}
     } message: {
       Text("Se registrará \(alert.amountText ?? "") aparte. Lo que ya tenías se conserva.")
+    }
+  }
+
+  private var caption: String {
+    if let link {
+      return (alert.isIncome ? "Va con tu cobro del " : "Va con tu pago del ")
+        + LocalDay.text(link.due_on, format: "d MMM")
+    }
+    let transfer = alert.party.label == "Para"
+    return (alert.isIncome ? "Dinero recibido el " : transfer ? "Dinero enviado el " : "Gasto del ")
+      + (alert.hasMatches ? alert.dateText ?? "" : alert.day)
+  }
+
+  private func key(_ link: NoticeLink) -> String {
+    link.ref.commitment_id ?? (link.ref.income_schedule_id ?? "") + "/" + link.due_on
+  }
+  private func art(_ link: NoticeLink) -> LinkArt {
+    .concept(link.description, category: alert.isIncome ? "ingreso" : nil)
+  }
+  private var options: [LinkOption] {
+    links.map { link in
+      LinkOption(
+        id: key(link), name: link.description,
+        detail: link.amount.text(link.currency) + " · " + LocalDay.text(link.due_on, format: "d MMM"),
+        art: art(link), likely: link.likely,
+        question: "Se parece a este " + (alert.isIncome ? "cobro" : "pago")
+          + alert.difference(from: link) + ". ¿Lo asocio?",
+        chosenName: link.description, result: alert.result(with: link))
     }
   }
 
@@ -72,14 +114,11 @@ struct AlertReviewSheet: View {
     .padding(.top, 8)
   }
 
-  private func hint(_ text: String) -> some View {
-    Text(text).font(.footnote).foregroundStyle(Color.welcomeCaption)
-      .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
-  }
-
   private func accept() async {
     let outcome = await model.resolve(
-      .accept(alert), success: alert.isIncome ? "Ingreso registrado." : "Gasto registrado.")
+      .accept(alert, link: link?.ref),
+      success: link.map { "Registrado con " + $0.description + "." }
+        ?? (alert.isIncome ? "Ingreso registrado." : "Gasto registrado."))
     if outcome != .failed { finished() }
   }
   private func discard() async {

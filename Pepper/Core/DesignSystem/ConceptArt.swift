@@ -103,7 +103,7 @@ enum ConceptArt: String, CaseIterable {
     case .moneda:
       ["efectivo", "propina", "reembolso", "devolución", "cashback", "remesa", "dinero", "cambio",
        "retiro", "cajero"]
-    case .muebles: ["mueble", "ikea", "sofá", "cama", "colchón", "decoración", "electrodoméstico", "nevera"]
+    case .muebles: ["mueble", "mueblería", "ikea", "sofá", "cama", "colchón", "decoración", "electrodoméstico", "nevera"]
     case .musica: ["música", "spotify", "apple music", "concierto", "instrumento", "guitarra"]
     case .pantalla:
       ["netflix", "streaming", "disney", "hbo", "prime video", "youtube", "paramount",

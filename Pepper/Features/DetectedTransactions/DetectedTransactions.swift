@@ -31,6 +31,8 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   let missing: [String]
   let pending_matches: [PendingMatch]
   let possible_duplicates: [Duplicate]
+  /// Missing in the answers of an older server.
+  var links: [NoticeLink]?
 
   var id: String { code }
   var isPending: Bool { status == "pending" }
@@ -130,11 +132,13 @@ struct AlertReview: Encodable, Equatable, Sendable {
   var distinct: Bool?
   /// The owner says the income is their own money.
   var personal: Bool?
+  /// The expected deposit or bill that it pays.
+  var link: NoticeLink.Ref?
 
-  static func accept(_ alert: BankAlert) -> AlertReview {
+  static func accept(_ alert: BankAlert, link: NoticeLink.Ref? = nil) -> AlertReview {
     AlertReview(
       code: alert.code, version: alert.version, decision: .accept,
-      distinct: alert.hasMatches ? true : nil, personal: alert.isIncome ? true : nil)
+      distinct: alert.hasMatches ? true : nil, personal: alert.isIncome ? true : nil, link: link)
   }
   static func discard(_ alert: BankAlert) -> AlertReview {
     AlertReview(code: alert.code, version: alert.version, decision: .discard)

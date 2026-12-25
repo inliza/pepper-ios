@@ -187,7 +187,7 @@ struct HomeInboxCard: View {
       }
     }
     .sheet(item: $reviewing) { alert in
-      AlertReviewSheet(alert: alert, bank: bank(alert), model: inbox) {
+      AlertReviewSheet(alert: alert, model: inbox) {
         reviewing = nil
         Task { await model.reload() }
       }

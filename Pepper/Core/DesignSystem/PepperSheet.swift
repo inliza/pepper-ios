@@ -79,9 +79,11 @@ struct PepperAmount: View {
   @Binding var amount: String
   /// Selects a suggested amount when tapped, so typing replaces it.
   var suggested = false
+  /// Shown instead of the label, which still names the field.
+  var caption: String? = nil
   var body: some View {
     VStack(spacing: 4) {
-      Text(label).font(.subheadline).foregroundStyle(Color.welcomeCaption)
+      Text(caption ?? label).font(.subheadline).foregroundStyle(Color.welcomeCaption)
       HStack(spacing: 5) {
         Text(currency == "DOP" ? "RD$" : currency == "USD" ? "US$" : currency)
           .font(.title2.bold()).foregroundStyle(Color.welcomeCaption)

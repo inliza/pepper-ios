@@ -125,6 +125,53 @@ final class InboxTests: XCTestCase {
       ["code": "ABCD1234", "version": 2, "decision": "discard"])
   }
 
+  func testLinksSayWhatWillHappen() throws {
+    func link(_ ref: String, _ amount: String, settles: Bool = true, currency: String = "DOP") throws -> NoticeLink {
+      try JSONDecoder().decode(
+        NoticeLink.self,
+        from: Data(
+          #"{"ref":\#(ref),"description":"Pago","due_on":"2025-12-20","amount":"\#(amount)","currency":"\#(currency)","likely":true,"settles":\#(settles),"category_id":null}"#.utf8))
+    }
+    let bill = #"{"commitment_id":"c"}"#
+    let spent = try alert()
+    XCTAssertNil(spent.links, "an older server does not send them")
+    XCTAssertEqual(spent.difference(from: try link(bill, "1250.55")), "")
+    XCTAssertEqual(spent.difference(from: try link(bill, "1200.55")), ", con RD$50 más")
+    XCTAssertEqual(spent.result(with: try link(bill, "1200.55")), "Quedará pagado")
+    XCTAssertEqual(
+      spent.result(with: try link(bill, "1350.55", settles: false)), "Quedarán RD$100 pendientes")
+    let deposit = try link(#"{"income_schedule_id":"s","expected_on":"2025-12-20"}"#, "400")
+    XCTAssertEqual(try income().difference(from: deposit), ", con RD$60 menos")
+    XCTAssertEqual(try income().result(with: deposit), "Quedará como recibido")
+    XCTAssertEqual(
+      try json(AlertReview.accept(income(), link: deposit.ref)),
+      ["code": "ABCD1234", "version": 2, "decision": "accept", "personal": true,
+       "link": ["income_schedule_id": "s", "expected_on": "2025-12-20"]])
+    XCTAssertEqual(
+      try json(AlertReview.accept(spent, link: link(bill, "1").ref)),
+      ["code": "ABCD1234", "version": 2, "decision": "accept", "link": ["commitment_id": "c"]])
+
+    var ready = spent
+    ready.links = [try link(bill, "1200.55")]
+    let payment = NoticeLink.Ref(commitment_id: "c")
+    XCTAssertEqual(NoticeChoice(payment, in: [ready]).options.map(\.id), ["ABCD1234"])
+    XCTAssertTrue(NoticeChoice(NoticeLink.Ref(commitment_id: "x"), in: [ready]).options.isEmpty)
+    var repeated = try alert(duplicates: duplicate)
+    repeated.links = ready.links
+    XCTAssertTrue(NoticeChoice(payment, in: [repeated]).options.isEmpty, "compare it first")
+  }
+
+  func testNoticeNamesTheOtherSide() throws {
+    func party(_ name: String) throws -> [String] {
+      let party = try alert(
+        draft: #"{"kind":"income","amount":"1","currency":"DOP","description":"\#(name)"}"#).party
+      return [party.label, party.name]
+    }
+    XCTAssertEqual(try party("Transferencia de EMPRESA FICTICIA"), ["De", "Empresa Ficticia"])
+    XCTAssertEqual(try party("Transferencia a Luis Soto"), ["Para", "Luis Soto"])
+    XCTAssertEqual(try party("Honorarios"), ["Concepto", "Honorarios"])
+  }
+
   func testEditSendsOnlyTheDifferences() throws {
     var draft = AlertDraft(try alert(), now: now)
     XCTAssertNil(draft.changes(now: now))

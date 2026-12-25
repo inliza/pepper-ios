@@ -212,8 +212,23 @@ private struct DepositSheet: View {
   @State private var amount = ""
   @State private var saving = false
   @State private var error: String?
+  @State private var inbox: InboxModel
+  @State private var chosen: String?
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.dismiss) private var dismiss
+
+  init(
+    deposit: ExpectedDeposit, model: DashboardModel, preferredAccount: String?,
+    saved: @escaping (String, PostedTransaction?) -> Void
+  ) {
+    self.deposit = deposit
+    self.model = model
+    self.preferredAccount = preferredAccount
+    self.saved = saved
+    _inbox = State(initialValue: InboxModel(api: model.repository))
+  }
+
+  private var notices: NoticeChoice { NoticeChoice(deposit.link, in: inbox.items) }
 
   private var wallets: [Wallet] {
     (model.data?.accounts ?? []).filter { $0.currency == deposit.currency && ["bank", "cash"].contains($0.kind) }
@@ -223,25 +238,60 @@ private struct DepositSheet: View {
   private var value: String? { ProductDraft.decimal(amount, positive: true) }
 
   var body: some View {
-    PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving,
-      disabled: wallet == nil || value == nil, message: error, submit: { Task { await submit() } }
+    let notices = notices
+    let notice = notices.alert(chosen)
+    let art = LinkArt.concept(deposit.description, category: "ingreso")
+    PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving || inbox.saving,
+      disabled: notice == nil && (wallet == nil || value == nil), message: error ?? inbox.error,
+      submit: { Task { if let notice { await accept(notice) } else { await submit() } } }
     ) {
-      HomeIllustration(asset: ConceptArt.moneda.asset, size: 81)
-      Text("Cobro programado para " + LocalDay.text(deposit.expected_on, format: "d MMM yyyy"))
-        .font(.subheadline).foregroundStyle(Color.welcomeCaption).padding(.bottom, 10)
-      PepperAmount(label: "Monto recibido", currency: deposit.currency, amount: $amount).padding(.bottom, 12)
-      if wallets.isEmpty {
+      LinkHero(art: art, from: art, to: notice == nil ? nil : .notice)
+      if let notice, let paid = notice.draft.amount {
+        LinkFigure(
+          caption: "Recibido el " + notice.day + ", según tu banco", amount: paid,
+          currency: deposit.currency
+        ).padding(.top, 8).padding(.bottom, 14)
+        notice.accountFact("Entró en").pepperCard()
+      } else {
+        PepperAmount(
+          label: "Monto recibido", currency: deposit.currency, amount: $amount,
+          caption: "Cobro programado para el " + LocalDay.text(deposit.expected_on, format: "d MMM")
+        ).padding(.bottom, 12)
+      }
+      if notice != nil {
+        EmptyView()
+      } else if wallets.isEmpty {
         Text("Agrega una cuenta bancaria o de efectivo en " + deposit.currency + ".")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
       } else {
         AccountPicker(label: "Entró en", accounts: wallets, data: model.data, selection: $selected)
       }
+      PepperLink(
+        options: notices.options, action: "Usar este aviso", manual: "Usar un aviso de la Bandeja",
+        chosen: $chosen)
     }
-    .presentationDetents(size.isAccessibilitySize ? [.large] : [.height(500), .large])
+    .presentationDetents(
+      size.isAccessibilitySize ? [.large] : [.height(notices.options.isEmpty ? 500 : 700), .large])
+    .task { await inbox.load() }
     .onAppear {
       amount = NSDecimalNumber(decimal: deposit.amount.value).stringValue
       selected = wallets.first { $0.id == preferredAccount }?.key
         ?? (wallets.count == 1 ? wallets.first?.key ?? "" : "")
+    }
+  }
+
+  /// Accepting the notice records the deposit, so the money is counted once.
+  private func accept(_ notice: BankAlert) async {
+    error = nil
+    switch await inbox.resolve(.accept(notice, link: deposit.link), success: "") {
+    case .done:
+      saved("Ingreso registrado en " + (notice.account?.name ?? "tu cuenta") + ".", nil)
+      dismiss()
+      await model.reload()
+    case .changed:
+      chosen = nil
+      await inbox.load()
+    case .failed: break
     }
   }
 
