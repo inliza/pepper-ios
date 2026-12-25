@@ -35,19 +35,22 @@ extension BankAlert {
     return links?.first { $0.ref == ref }
   }
 
-  /// ", con US$300 menos", or nothing when the amounts are the same.
-  func difference(from link: NoticeLink) -> String {
-    guard let amount = draft.amount?.value, amount != link.amount.value else { return "" }
+  /// "US$200 menos", or what a partial payment leaves. Nil when the amounts are the same.
+  func gap(from link: NoticeLink) -> String? {
+    guard let amount = draft.amount?.value, amount != link.amount.value else { return nil }
     let gap = amount - link.amount.value
-    return ", con " + Amount(value: abs(gap)).text(link.currency) + (gap < 0 ? " menos" : " más")
+    let text = Amount(value: abs(gap)).text(link.currency)
+    if gap < 0, !isIncome, !link.settles { return "quedan " + text }
+    return text + (gap < 0 ? " menos" : " más")
   }
 
-  /// What happens to the deposit or bill once the notice is confirmed.
-  func result(with link: NoticeLink) -> String {
-    if isIncome { return "Quedará como recibido" }
-    guard !link.settles, let amount = draft.amount?.value else { return "Quedará pagado" }
-    return "Quedarán " + Amount(value: link.amount.value - amount).text(link.currency) + " pendientes"
+  /// "¿Es tu Pago mensual?" or "¿Es tu pago de Internet?"
+  func question(about link: NoticeLink) -> String {
+    let named = isIncome || ConceptArt.words(link.description).first == "pago"
+    return "¿Es tu " + (named ? "" : "pago de ") + link.description + "?"
   }
+
+  static let ownMoney = "Al confirmar, indicas que el dinero es tuyo."
 
   var day: String { draft.occurred_at.map { LocalDay.text($0, format: "d MMM") } ?? "" }
 

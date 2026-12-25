@@ -291,19 +291,24 @@ private struct CommitmentPaymentSheet: View {
       LinkHero(art: art, from: art, to: notice == nil ? nil : .notice)
       if let notice, let amount = notice.draft.amount {
         LinkFigure(
-          caption: "Pagado el " + notice.day + ", según tu banco", amount: amount,
-          currency: bill.currency
-        ).padding(.top, 8).padding(.bottom, 14)
-        notice.accountFact("Pagado con").pepperCard()
+          caption: notices.caption("Pagado", notice), amount: amount, currency: bill.currency
+        ).padding(.top, 8)
       } else {
         PepperAmount(label: "Monto a pagar", currency: bill.currency, amount: $amount, suggested: true)
         Text("Vence el " + LocalDay.text(bill.due_date, format: "d 'de' MMMM"))
           .font(.subheadline).foregroundStyle(Color.welcomeCaption)
-        balance.padding(.bottom, 14)
-        accountPicker(label: "Sale de", accounts: posting.sources, selection: $sourceKey)
+        balance
       }
-      PepperLink(
-        options: notices.options, action: "Usar este aviso", manual: "Usar un aviso de la Bandeja",
+      PepperNudge(options: notices.options, chosen: $chosen).padding(.top, 12)
+      Group {
+        if let notice {
+          notice.accountFact("Pagado con").pepperCard().padding(.vertical, 6)
+        } else {
+          accountPicker(label: "Sale de", accounts: posting.sources, selection: $sourceKey)
+        }
+      }.padding(.top, 8)
+      LinkRow(
+        options: notices.options, title: "Usar un aviso de la Bandeja", other: "Elegir otro aviso",
         chosen: $chosen)
       if posting.savings {
         accountPicker(label: "Cuenta de ahorro", accounts: posting.savingsAccounts, selection: $destinationKey)
@@ -369,7 +374,7 @@ private struct CommitmentPaymentSheet: View {
   private var confirmation: String {
     if let notice, let link = notice.link(to: bill.link) {
       return [notice.draft.amount?.text(bill.currency), notice.accountText]
-        .compactMap { $0 }.joined(separator: " · ") + "\n" + notice.result(with: link) + "."
+        .compactMap { $0 }.joined(separator: " · ") + (notice.gap(from: link).map { "\n" + $0.prefix(1).uppercased() + $0.dropFirst() + "." } ?? "")
     }
     return manualConfirmation
   }

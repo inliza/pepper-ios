@@ -126,23 +126,24 @@ final class InboxTests: XCTestCase {
   }
 
   func testLinksSayWhatWillHappen() throws {
-    func link(_ ref: String, _ amount: String, settles: Bool = true, currency: String = "DOP") throws -> NoticeLink {
+    func link(_ ref: String, _ amount: String, settles: Bool = true, name: String = "Pago") throws -> NoticeLink {
       try JSONDecoder().decode(
         NoticeLink.self,
         from: Data(
-          #"{"ref":\#(ref),"description":"Pago","due_on":"2025-12-20","amount":"\#(amount)","currency":"\#(currency)","likely":true,"settles":\#(settles),"category_id":null}"#.utf8))
+          #"{"ref":\#(ref),"description":"\#(name)","due_on":"2025-12-20","amount":"\#(amount)","currency":"DOP","likely":true,"settles":\#(settles),"category_id":null}"#.utf8))
     }
     let bill = #"{"commitment_id":"c"}"#
     let spent = try alert()
     XCTAssertNil(spent.links, "an older server does not send them")
-    XCTAssertEqual(spent.difference(from: try link(bill, "1250.55")), "")
-    XCTAssertEqual(spent.difference(from: try link(bill, "1200.55")), ", con RD$50 más")
-    XCTAssertEqual(spent.result(with: try link(bill, "1200.55")), "Quedará pagado")
-    XCTAssertEqual(
-      spent.result(with: try link(bill, "1350.55", settles: false)), "Quedarán RD$100 pendientes")
+    XCTAssertNil(spent.gap(from: try link(bill, "1250.55")))
+    XCTAssertEqual(spent.gap(from: try link(bill, "1200.55")), "RD$50 más")
+    XCTAssertEqual(spent.gap(from: try link(bill, "1350.55")), "RD$100 menos")
+    XCTAssertEqual(spent.gap(from: try link(bill, "1350.55", settles: false)), "quedan RD$100")
+    XCTAssertEqual(spent.question(about: try link(bill, "1", name: "Luz")), "¿Es tu pago de Luz?")
+    XCTAssertEqual(spent.question(about: try link(bill, "1")), "¿Es tu Pago?")
     let deposit = try link(#"{"income_schedule_id":"s","expected_on":"2025-12-20"}"#, "400")
-    XCTAssertEqual(try income().difference(from: deposit), ", con RD$60 menos")
-    XCTAssertEqual(try income().result(with: deposit), "Quedará como recibido")
+    XCTAssertEqual(try income().gap(from: deposit), "RD$60 menos")
+    XCTAssertEqual(try income().question(about: deposit), "¿Es tu Pago?")
     XCTAssertEqual(
       try json(AlertReview.accept(income(), link: deposit.ref)),
       ["code": "ABCD1234", "version": 2, "decision": "accept", "personal": true,

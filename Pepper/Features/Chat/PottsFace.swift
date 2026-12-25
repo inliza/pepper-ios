@@ -10,21 +10,7 @@ struct PottsFace: View {
       if !thinking || reduced || still || phase != .active {
         Image("pepper-asistente").resizable().scaledToFit()
       } else {
-        // The coin bounces on the pepper.
-        TimelineView(.animation(minimumInterval: 1 / 60)) { time in
-          Canvas { context, size in
-            let scale = min(size.width, size.height) / 100
-            context.scaleBy(x: scale, y: scale)
-            context.translateBy(x: -4.3, y: 3.2)
-            PepperChile.draw(in: &context)
-            let turn =
-              time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
-            let y = 40 - 20 * sin(turn * .pi)
-            context.fill(
-              Path(ellipseIn: CGRect(x: 53, y: y - 11, width: 22, height: 22)),
-              with: .color(.pepperGold))
-          }
-        }
+        PepperThinking()
       }
     }.frame(width: 38, height: 38).animation(
       reduced ? nil : .easeInOut(duration: 0.2), value: thinking
@@ -32,17 +18,49 @@ struct PottsFace: View {
   }
 }
 
+/// The coin hops on the pepper for as long as it thinks, starting from its place.
+private struct PepperThinking: View {
+  @State private var start = Date.now
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1 / 60)) { time in
+      Canvas { context, size in
+        let scale = min(size.width, size.height) / 100
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -4.3, y: 3.2)
+        PepperChile.draw(in: &context)
+        let y = 37.5 - 24 * PepperBeat.height(at: time.date.timeIntervalSince(start))
+        context.fill(
+          Path(ellipseIn: CGRect(x: 53, y: y - 11, width: 22, height: 22)),
+          with: .color(.pepperGold))
+      }
+    }
+  }
+}
+
+/// A high hop, a lower one and a rest, over and over. The height goes from 0 to 1.
+enum PepperBeat {
+  static let length = 1.0
+  static func height(at seconds: Double) -> Double {
+    let t = max(0, seconds).truncatingRemainder(dividingBy: length)
+    if t < 0.4 { return sin(t / 0.4 * .pi) }
+    if t < 0.74 { return 0.6 * sin((t - 0.4) / 0.34 * .pi) }
+    return 0
+  }
+}
+
 /// Pepper without its coin, for the places where the coin moves. It uses the units of the artwork.
 struct PepperChile: View {
+  var color = Color.pepper
   var body: some View {
     Canvas { context, size in
       let scale = min(size.width, size.height) / 100
       context.scaleBy(x: scale, y: scale)
       context.translateBy(x: -4.3, y: 3.2)
-      Self.draw(in: &context)
+      Self.draw(in: &context, color: color)
     }
   }
-  static func draw(in context: inout GraphicsContext) {
+  static func draw(in context: inout GraphicsContext, color: Color = .pepper) {
     let body = Path { path in
       path.move(to: CGPoint(x: 28, y: 38))
       path.addArc(
@@ -63,9 +81,9 @@ struct PepperChile: View {
         control2: CGPoint(x: 28, y: 71))
       path.closeSubpath()
     }
-    context.fill(body, with: .color(.pepper))
+    context.fill(body, with: .color(color))
     context.stroke(
-      body, with: .color(.pepper), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+      body, with: .color(color), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
     let stem = Path { path in
       path.move(to: CGPoint(x: 36, y: 31))
       path.addCurve(
@@ -73,7 +91,7 @@ struct PepperChile: View {
         control2: CGPoint(x: 38, y: 19))
     }
     context.stroke(
-      stem, with: .color(.pepper), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+      stem, with: .color(color), style: StrokeStyle(lineWidth: 6, lineCap: .round))
   }
 }
 

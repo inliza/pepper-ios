@@ -16,7 +16,8 @@ struct AlertReviewSheet: View {
       title: alert.hasMatches ? "Comparar movimientos" : "Revisar aviso",
       action: alert.hasMatches ? "Es el mismo · Descartar aviso" : "Confirmar " + noun,
       saving: model.saving, message: model.error,
-      submit: { Task { await (alert.hasMatches ? discard() : accept()) } }
+      submit: { Task { await (alert.hasMatches ? discard() : accept()) } },
+      note: alert.isIncome && !alert.hasMatches ? BankAlert.ownMoney : nil
     ) {
       LinkHero(
         art: alert.isIncome ? .coin : .concept(alert.party.name, category: nil),
@@ -24,6 +25,8 @@ struct AlertReviewSheet: View {
       if let amount = alert.draft.amount, let currency = alert.draft.currency {
         LinkFigure(caption: caption, amount: amount, currency: currency).padding(.bottom, 14)
       }
+      PepperNudge(options: options, chosen: $chosen, suggests: !alert.hasMatches)
+        .padding(.bottom, 14)
       VStack(spacing: 8) {
         alert.accountFact(alert.isIncome ? "Entró en" : "Pagado con")
         BudgetLine().padding(.leading, 49)
@@ -32,15 +35,10 @@ struct AlertReviewSheet: View {
           text: alert.party.name)
       }.pepperCard()
       if alert.hasMatches { matches }
-      PepperLink(
-        options: options, action: "Asociar",
-        manual: alert.isIncome ? "Asociar a un cobro" : "Asociar a un pago",
+      LinkRow(
+        options: options, title: alert.isIncome ? "Asociar a un cobro" : "Asociar a un pago",
+        other: alert.isIncome ? "Elegir otro cobro" : "Elegir otro pago",
         chosen: $chosen, suggests: !alert.hasMatches)
-      if alert.isIncome, link == nil {
-        Text("Confirma solo si el dinero es tuyo. Si es de otra persona, descarta el aviso y regístralo como dinero de terceros.")
-          .font(.footnote).foregroundStyle(Color.welcomeCaption)
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.top, 12)
-      }
       if alert.hasMatches {
         Button(alert.isIncome ? "Es otro ingreso propio" : "Es otro gasto") {
           confirmDistinct = true
@@ -60,7 +58,7 @@ struct AlertReviewSheet: View {
   private var caption: String {
     if let link {
       return (alert.isIncome ? "Va con tu cobro del " : "Va con tu pago del ")
-        + LocalDay.text(link.due_on, format: "d MMM")
+        + LocalDay.text(link.due_on, format: "d MMM") + (alert.gap(from: link).map { " · " + $0 } ?? "")
     }
     let transfer = alert.party.label == "Para"
     return (alert.isIncome ? "Dinero recibido el " : transfer ? "Dinero enviado el " : "Gasto del ")
@@ -79,9 +77,7 @@ struct AlertReviewSheet: View {
         id: key(link), name: link.description,
         detail: link.amount.text(link.currency) + " · " + LocalDay.text(link.due_on, format: "d MMM"),
         art: art(link), likely: link.likely,
-        question: "Se parece a este " + (alert.isIncome ? "cobro" : "pago")
-          + alert.difference(from: link) + ". ¿Lo asocio?",
-        chosenName: link.description, result: alert.result(with: link))
+        question: alert.question(about: link), answer: "Va con " + link.description)
     }
   }
 

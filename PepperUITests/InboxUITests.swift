@@ -134,24 +134,18 @@ final class InboxUITests: XCTestCase {
     let income = app.otherElements["alert-BBBBBBB1"].buttons["Revisar"]
     XCTAssertTrue(income.waitForExistence(timeout: 5))
     income.tap()
-    let question = app.staticTexts["Se parece a este cobro, con US$200 menos. ¿Lo asocio?"]
-    XCTAssertTrue(question.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Pago mensual'")).firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["¿Es tu Pago mensual?"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Al confirmar, indicas que el dinero es tuyo."].exists)
     capture(app, "Aviso sugerido")
     app.buttons["Asociar"].tap()
-    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Quedará como recibido'")).firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["Va con Pago mensual"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '· US$200 menos'")).firstMatch.exists)
     Thread.sleep(forTimeInterval: 1.2)
     capture(app, "Aviso asociado")
     app.buttons["Quitar"].tap()
-    let manual = app.buttons["Asociar a un cobro"]
-    XCTAssertTrue(manual.waitForExistence(timeout: 3))
-    capture(app, "Aviso sin asociar")
-    manual.tap()
-    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pago mensual'")).firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 5))
-    capture(app, "Lista de cobros")
-    row.tap()
-    XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["¿Es tu Pago mensual?"].waitForExistence(timeout: 3))
+    app.buttons["Asociar"].tap()
+    XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 3))
     app.buttons["Confirmar ingreso"].tap()
     XCTAssertTrue(app.staticTexts["Registrado con Pago mensual."].waitForExistence(timeout: 5))
 
@@ -161,6 +155,14 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Asociar a un pago"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["Asociar"].exists)
     capture(app, "Aviso sin parecido")
+    app.buttons["Asociar a un pago"].tap()
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Internet'")).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    capture(app, "Lista de pagos")
+    row.tap()
+    XCTAssertTrue(app.staticTexts["Va con Internet"].waitForExistence(timeout: 5))
+    app.buttons["Quitar"].tap()
+    XCTAssertTrue(app.buttons["Asociar a un pago"].waitForExistence(timeout: 5))
     app.buttons["Confirmar gasto"].tap()
     XCTAssertTrue(app.staticTexts["Gasto registrado."].waitForExistence(timeout: 5))
   }
@@ -173,9 +175,9 @@ final class InboxUITests: XCTestCase {
     let received = app.buttons["Ya lo recibí"]
     XCTAssertTrue(received.waitForExistence(timeout: 8))
     received.tap()
-    let use = app.buttons["Usar este aviso"]
+    let use = app.buttons["Asociar"]
     XCTAssertTrue(use.waitForExistence(timeout: 8))
-    XCTAssertTrue(app.staticTexts["Te llegó un aviso parecido, con US$200 menos. ¿Es este?"].exists)
+    XCTAssertTrue(app.staticTexts["¿Es el aviso de US$1,800?"].exists)
     capture(app, "Cobro sugerido")
     use.tap()
     XCTAssertTrue(app.staticTexts["US$1,800"].firstMatch.waitForExistence(timeout: 3))

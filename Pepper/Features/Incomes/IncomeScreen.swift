@@ -243,35 +243,35 @@ private struct DepositSheet: View {
     let art = LinkArt.concept(deposit.description, category: "ingreso")
     PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving || inbox.saving,
       disabled: notice == nil && (wallet == nil || value == nil), message: error ?? inbox.error,
-      submit: { Task { if let notice { await accept(notice) } else { await submit() } } }
+      submit: { Task { if let notice { await accept(notice) } else { await submit() } } },
+      note: BankAlert.ownMoney
     ) {
       LinkHero(art: art, from: art, to: notice == nil ? nil : .notice)
       if let notice, let paid = notice.draft.amount {
         LinkFigure(
-          caption: "Recibido el " + notice.day + ", según tu banco", amount: paid,
-          currency: deposit.currency
+          caption: notices.caption("Recibido", notice), amount: paid, currency: deposit.currency
         ).padding(.top, 8).padding(.bottom, 14)
-        notice.accountFact("Entró en").pepperCard()
       } else {
         PepperAmount(
           label: "Monto recibido", currency: deposit.currency, amount: $amount,
           caption: "Cobro programado para el " + LocalDay.text(deposit.expected_on, format: "d MMM")
         ).padding(.bottom, 12)
       }
-      if notice != nil {
-        EmptyView()
+      PepperNudge(options: notices.options, chosen: $chosen).padding(.bottom, 8)
+      if let notice {
+        notice.accountFact("Entró en").pepperCard().padding(.vertical, 6)
       } else if wallets.isEmpty {
         Text("Agrega una cuenta bancaria o de efectivo en " + deposit.currency + ".")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
       } else {
         AccountPicker(label: "Entró en", accounts: wallets, data: model.data, selection: $selected)
       }
-      PepperLink(
-        options: notices.options, action: "Usar este aviso", manual: "Usar un aviso de la Bandeja",
+      LinkRow(
+        options: notices.options, title: "Usar un aviso de la Bandeja", other: "Elegir otro aviso",
         chosen: $chosen)
     }
     .presentationDetents(
-      size.isAccessibilitySize ? [.large] : [.height(notices.options.isEmpty ? 500 : 700), .large])
+      size.isAccessibilitySize ? [.large] : [.height(notices.options.isEmpty ? 540 : 600), .large])
     .task { await inbox.load() }
     .onAppear {
       amount = NSDecimalNumber(decimal: deposit.amount.value).stringValue

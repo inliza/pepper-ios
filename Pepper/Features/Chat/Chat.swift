@@ -90,6 +90,8 @@ extension DashboardRepository: PottsAPI {
         return try JSONDecoder().decode(PottsReply.self, from: Data(json.utf8))
       }
       if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
+        // Long enough to see Pepper think, as with a real account.
+        try await Task.sleep(for: .seconds(2))
         let answer = "Esta es la versión de ejemplo y aquí no estoy conectado. Abre la app con tu cuenta para preguntarme."
         return try JSONDecoder().decode(
           PottsReply.self, from: JSONEncoder().encode(["answer": answer]))

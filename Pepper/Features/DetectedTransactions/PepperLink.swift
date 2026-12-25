@@ -130,42 +130,102 @@ extension BankAlert {
   }
 }
 
+/// Pepper's face when it speaks: the coin hops twice as the message shows up, and then rests.
+struct PepperHop: View {
+  var size: CGFloat = 32
+  @State private var shown = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    // The units of the artwork, whose coin is at (59.7, 40.7) with a radius of 11.
+    let unit = size * 0.76 / 100
+    ZStack {
+      PepperChile(color: .white).frame(width: 100 * unit, height: 100 * unit)
+      Circle().fill(Color.pepperGold).frame(width: 22 * unit, height: 22 * unit)
+        .keyframeAnimator(initialValue: CGFloat.zero, trigger: shown) { coin, height in
+          coin.offset(y: -height)
+        } keyframes: { _ in
+          // The sheet is still sliding in.
+          LinearKeyframe(0, duration: 0.7)
+          CubicKeyframe(size * 0.32, duration: 0.17)
+          CubicKeyframe(0, duration: 0.17)
+          CubicKeyframe(size * 0.22, duration: 0.15)
+          CubicKeyframe(0, duration: 0.15)
+        }
+        .offset(x: 9.7 * unit, y: -9.3 * unit)
+    }
+    .frame(width: size, height: size).background(Color.pepperGreen, in: Circle())
+    .onAppear { if !reduceMotion { shown = true } }
+    .accessibilityHidden(true)
+  }
+}
+
 /// Something the movement can go with.
 struct LinkOption: Identifiable {
   let id: String
   let name, detail: String
   let art: LinkArt
   let likely: Bool
-  /// What Pepper says when it looks alike.
-  let question: String
-  /// Shown once it is chosen.
-  let chosenName, result: String
+  /// What Pepper asks when it looks alike, and what it says once chosen.
+  let question, answer: String
 }
 
-/// Pepper points out what looks alike. When nothing does, only a quiet row stays.
-struct PepperLink: View {
+/// Pepper asks about the option that looks alike, in one line under the figure.
+struct PepperNudge: View {
   let options: [LinkOption]
-  /// The button of the suggestion.
-  let action: String
-  /// The quiet row, which opens the list.
-  let manual: String
   @Binding var chosen: String?
   var suggests = true
-  @State private var dismissed = false
-  @State private var listing = false
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    let picked = options.first { $0.id == chosen }
+    if let option = picked ?? (suggests ? options.first(where: \.likely) : nil) {
+      let layout = size.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 9))
+      layout {
+        HStack(spacing: 9) {
+          PepperHop()
+          Text(picked == nil ? option.question : option.answer).font(.subheadline)
+            .lineLimit(size.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
+        }
+        Button {
+          withAnimation(reduceMotion ? nil : .snappy) { chosen = picked == nil ? option.id : nil }
+        } label: {
+          Text(picked == nil ? "Asociar" : "Quitar").font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.pepper).fixedSize()
+            .padding(.horizontal, 13).frame(minHeight: 34)
+            .background(Color.pepperMintStrong, in: Capsule())
+            .contentShape(Capsule().inset(by: -5))
+        }.buttonStyle(.plain)
+      }
+      .padding(6).background(Color.pepperMint, in: RoundedRectangle(cornerRadius: 23))
+      .frame(maxWidth: .infinity)
+      .transition(.opacity)
+      .accessibilityElement(children: .contain).accessibilityIdentifier("pepperNudge")
+    }
+  }
+}
+
+/// The quiet row that opens the list, for what Pepper did not ask about.
+struct LinkRow: View {
+  let options: [LinkOption]
+  /// "Asociar a un cobro", or "Elegir otro cobro" when one is already suggested.
+  let title, other: String
+  @Binding var chosen: String?
+  var suggests = true
+  @State private var listing = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var suggested: Bool { suggests && options.contains(where: \.likely) }
+  private var label: String { suggested ? other : title }
+
+  var body: some View {
     Group {
-      if let option = options.first(where: { $0.id == chosen }) {
-        bubble { done(option) }
-      } else if suggests, !dismissed, let option = options.first(where: \.likely) {
-        bubble { ask(option) }
-      } else if !options.isEmpty {
+      if !options.contains(where: { $0.id == chosen }), options.count > (suggested ? 1 : 0) {
         Button { listing = true } label: {
           HStack {
-            Text(manual)
+            Text(label)
             Spacer(minLength: 6)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
               .foregroundStyle(Color.welcomeCaption)
@@ -176,91 +236,22 @@ struct PepperLink: View {
     .sheet(isPresented: $listing) { list }
   }
 
-  private func bubble<Inside: View>(@ViewBuilder _ inside: () -> Inside) -> some View {
-    VStack(alignment: .leading, spacing: 10, content: inside)
-      .padding(.top, 25).padding([.horizontal, .bottom], 14)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.pepperMint, in: RoundedRectangle(cornerRadius: 24))
-      .overlay(alignment: .topLeading) {
-        Image("pepper-asistente-blanco").resizable().scaledToFit().frame(width: 28, height: 28)
-          .frame(width: 38, height: 38).background(Color.pepperGreen, in: Circle())
-          .padding(3).background(Color.pepperHomeSurface, in: Circle())
-          .offset(x: 14, y: -22).accessibilityHidden(true)
-      }
-      .padding(.top, 34)
-      .accessibilityElement(children: .contain).accessibilityIdentifier("pepperLink")
-  }
-
-  @ViewBuilder private func ask(_ option: LinkOption) -> some View {
-    Text(option.question).fixedSize(horizontal: false, vertical: true)
-    card {
-      LinkArtView(art: option.art, size: 34)
-      names(option.name, option.detail)
-      Spacer(minLength: 0)
-    }
-    let layout = size.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 6))
-    layout {
-      Button { choose(option.id) } label: {
-        Text(action).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-          .padding(.horizontal, 22).frame(minHeight: 44)
-          .background(Color.pepperGreen, in: Capsule())
-      }
-      Button { withAnimation(motion) { dismissed = true } } label: {
-        Text("Ahora no").font(.subheadline).foregroundStyle(Color.pepper)
-          .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
-      }
-    }.buttonStyle(.plain)
-  }
-
-  private func done(_ option: LinkOption) -> some View {
-    card {
-      Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(.white)
-        .frame(width: 34, height: 34).background(Color.pepperGreen, in: Circle())
-        .accessibilityHidden(true)
-      names(option.chosenName, option.result)
-      Spacer(minLength: 0)
-      Button { choose(nil) } label: {
-        Text("Quitar").font(.subheadline).foregroundStyle(Color.pepper)
-          .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-      }.buttonStyle(.plain)
-    }
-  }
-
-  private func card<Inside: View>(@ViewBuilder _ inside: () -> Inside) -> some View {
-    HStack(spacing: 10, content: inside)
-      .padding(.horizontal, 11).padding(.vertical, 9)
-      .background(Color.pepperCardPaper, in: RoundedRectangle(cornerRadius: 18))
-  }
-
-  private func names(_ name: String, _ detail: String) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(name).rowName()
-      Text(detail).font(.footnote).foregroundStyle(Color.welcomeCaption).monospacedDigit()
-    }.accessibilityElement(children: .combine)
-  }
-
-  private var motion: Animation? { reduceMotion ? nil : .snappy }
-  private func choose(_ id: String?) {
-    withAnimation(motion) {
-      chosen = id
-      // Taking it off is also an answer to the suggestion.
-      dismissed = true
-    }
-  }
-
   private var list: some View {
-    PepperSheet(title: manual) {
+    PepperSheet(title: label) {
       VStack(spacing: 6) {
         ForEach(options) { option in
           if option.id != options.first?.id { BudgetLine() }
           Button {
             listing = false
-            choose(option.id)
+            withAnimation(reduceMotion ? nil : .snappy) { chosen = option.id }
           } label: {
             HStack(spacing: 11) {
               LinkArtView(art: option.art, size: 38)
-              names(option.name, option.detail)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(option.name).rowName()
+                Text(option.detail).font(.footnote).foregroundStyle(Color.welcomeCaption)
+                  .monospacedDigit()
+              }
               Spacer(minLength: 0)
             }.frame(minHeight: 50).contentShape(Rectangle())
           }.buttonStyle(.plain)
@@ -287,10 +278,16 @@ struct NoticeChoice {
         id: alert.code, name: alert.party.name,
         detail: (alert.draft.amount?.text(link.currency) ?? "") + " · " + alert.day,
         art: .notice, likely: link.likely,
-        question: "Te llegó un aviso parecido" + alert.difference(from: link) + ". ¿Es este?",
-        chosenName: "Con el aviso del banco", result: "Saldrá de tu Bandeja")
+        question: "¿Es el aviso de " + (alert.draft.amount?.text(link.currency) ?? "") + "?",
+        answer: "Con el aviso del banco")
     }
   }
 
   func alert(_ code: String?) -> BankAlert? { alerts.first { $0.code == code } }
+
+  /// "Recibido el 12 dic · US$200 menos", for the figure of a chosen notice.
+  func caption(_ verb: String, _ alert: BankAlert) -> String {
+    let gap = alert.link(to: ref).flatMap(alert.gap)
+    return verb + " el " + alert.day + (gap.map { " · " + $0 } ?? ", según tu banco")
+  }
 }

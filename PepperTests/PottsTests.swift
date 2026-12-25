@@ -26,6 +26,15 @@ private actor ChatStub: PottsAPI {
   }
 }
 @MainActor final class PottsTests: XCTestCase {
+  func testCoinHopsTwiceAndRests() {
+    XCTAssertEqual(PepperBeat.height(at: 0), 0, accuracy: 0.001)
+    XCTAssertEqual(PepperBeat.height(at: 0.2), 1, accuracy: 0.001)
+    XCTAssertEqual(PepperBeat.height(at: 0.4), 0, accuracy: 0.001)
+    XCTAssertEqual(PepperBeat.height(at: 0.57), 0.6, accuracy: 0.001)
+    XCTAssertEqual(PepperBeat.height(at: 0.9), 0)
+    XCTAssertEqual(PepperBeat.height(at: 3.2), 1, accuracy: 0.001)
+  }
+
   func testConversationAndConfirmation() async {
     let chat = PottsChat()
     let api = ChatStub()

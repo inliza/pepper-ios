@@ -7,6 +7,8 @@ struct PepperSheet<Content: View>: View {
   var disabled = false
   var message: String? = nil
   var submit: () -> Void = {}
+  /// One quiet line over the action.
+  var note: String? = nil
   /// Secondary actions, shown opposite the close button.
   var menu: AnyView? = nil
   @ViewBuilder var content: () -> Content
@@ -32,6 +34,10 @@ struct PepperSheet<Content: View>: View {
       .scrollDismissesKeyboard(.interactively).padding(.horizontal, -24)
       if let message {
         Text(message).foregroundStyle(Color.pepperError).font(.footnote).padding(.vertical, 8)
+      }
+      if let note {
+        Text(note).font(.footnote).foregroundStyle(Color.welcomeCaption)
+          .multilineTextAlignment(.center).padding(.top, 4).padding(.bottom, 10)
       }
       if let action {
         Button(action, action: submit)

@@ -237,6 +237,13 @@ extension PepperUITests {
     shot.name = "Chat compacto"
     shot.lifetime = .keepAlways
     add(shot)
+    app.buttons["¿Cómo voy este mes?"].tap()
+    app.buttons["Enviar"].tap()
+    XCTAssertTrue(app.staticTexts["Pensando…"].waitForExistence(timeout: 2))
+    XCTAssertTrue(app.staticTexts["Pensando…"].waitForNonExistence(timeout: 8))
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'versión de ejemplo'")).firstMatch
+        .waitForExistence(timeout: 3))
     app.buttons["Cerrar Pepper"].tap()
     XCTAssertTrue(launcher.waitForExistence(timeout: 5))
   }
