@@ -26,5 +26,9 @@ final class DashboardTests: XCTestCase {
 
   func testLocalDate() {
     XCTAssertEqual(LocalDay.text("2026-12-23T01:20:00.000Z", format: "yyyy-MM-dd"), "2026-12-22")
+    let now = ISO8601DateFormatter().date(from: "2026-12-23T01:20:00Z")!
+    XCTAssertEqual(LocalDay.near("2026-12-22T09:00:00-04:00", now: now), "Hoy")
+    XCTAssertEqual(LocalDay.near("2026-12-21T23:00:00-04:00", now: now), "Ayer")
+    XCTAssertEqual(LocalDay.near("2026-12-20T12:00:00-04:00", now: now), "20 dic")
   }
 }

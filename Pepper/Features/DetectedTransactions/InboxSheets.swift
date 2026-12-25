@@ -171,7 +171,7 @@ struct AlertEditSheet: View {
   private var footer: String {
     guard accounts.isEmpty else { return "El aviso seguirá pendiente hasta que lo confirmes." }
     let digits = alert.draft.last_four.map { " terminada en " + $0 } ?? ""
-    return "Agrega en Cuentas una cuenta de \(bank)\(digits) en \(draft.currency) para poder registrar este aviso."
+    return "Agrega en Productos una cuenta de \(bank)\(digits) en \(draft.currency) para poder registrar este aviso."
   }
 
   /// Drops an account that no longer fits and selects the only possible one.

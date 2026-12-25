@@ -158,16 +158,14 @@ struct PartyMoney: View {
     if data.custody != nil {
       let groups = data.partyMoneyGroups
       if !groups.isEmpty {
-        VStack(alignment: .leading, spacing: 12) {
-          VStack(alignment: .leading, spacing: 4) {
-            SectionTitle("Dinero de terceros")
-            Text("Está en tu cuenta, pero no es tuyo.")
-              .font(.subheadline).foregroundStyle(Color.welcomeCaption)
-          }
+        CardSection(title: "No es tuyo", color: .pepperSand) {
+          Text("Está en tu cuenta, pero nunca entra en tu presupuesto.")
+            .font(.footnote).foregroundStyle(Color.welcomeCaption)
           ForEach(groups) { group in
+            if group.id != groups.first?.id { BudgetLine() }
             HStack(alignment: .top, spacing: 12) {
-              HomeIllustration(asset: "PepperTab-person", size: 44)
-                .background(Color.pepperSand, in: RoundedRectangle(cornerRadius: 14))
+              HomeIllustration(asset: "PepperTab-person", size: 38)
+                .background(Color.pepperSandStrong, in: RoundedRectangle(cornerRadius: 14))
               VStack(alignment: .leading, spacing: 5) {
                 Text(group.name)
                 if group.balances.isEmpty {
@@ -179,8 +177,7 @@ struct PartyMoney: View {
                   }.font(.subheadline)
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(.vertical, 4)
-            if group.id != groups.last?.id { Divider() }
+            }
           }
         }
       }

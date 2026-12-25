@@ -53,7 +53,10 @@ struct LoanBody: Codable, Sendable {
   let last_due_date: String?
 }
 
-struct Schedules: Decodable, Sendable { let loans: [LoanBody] }
+struct Schedules: Decodable, Sendable {
+  let loans: [LoanBody]
+  let cards: [CardDates]?
+}
 
 struct ProductDraft {
   let kind: ProductKind
@@ -157,8 +160,8 @@ final class ProductSubmission {
     } catch {
       message =
         accountID == nil
-        ? "No pudimos confirmar el registro. Revisa Cuentas antes de repetirlo."
-        : "El préstamo ya está creado. Reintenta solo las cuotas o complétalas desde Cuentas."
+        ? "No pudimos confirmar el registro. Revisa Productos antes de repetirlo."
+        : "El préstamo ya está creado. Reintenta solo las cuotas o complétalas desde Productos."
     }
   }
 }

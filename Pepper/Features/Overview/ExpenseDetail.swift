@@ -11,7 +11,7 @@ struct MovementReceipt: View {
     ScrollView {
       VStack(spacing: 16) {
         VStack(spacing: 8) {
-          ConceptIcon(name: expense.description, category: category, size: 102, plain: true)
+          ConceptIcon(name: expense.description, category: category, size: 102)
           Text(expense.description).font(.title3)
           Text(expense.receiptAmount(personal: personal))
             .font(.largeTitle.bold()).monospacedDigit()

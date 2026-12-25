@@ -48,11 +48,10 @@ struct PepperSheet<Content: View>: View {
 }
 
 struct PepperPrimaryButton: ButtonStyle {
-  @Environment(\.colorScheme) private var mode
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(.headline).frame(maxWidth: .infinity, minHeight: 54)
-      .foregroundStyle(mode == .dark ? Color.welcomeBackground : .white)
-      .background(Color.pepper, in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
+      .foregroundStyle(Color.white)
+      .background(Color.pepperGreen, in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
   }
 }
 

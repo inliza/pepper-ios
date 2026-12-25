@@ -34,6 +34,7 @@ extension DashboardRepository {
 struct IncomeScreen: View {
   let store: IncomeStore
   let model: DashboardModel
+  @Binding var filter: MovementFilter
   let ask: () -> Void
   @State private var entry: EntryType?
   @State private var programming = false
@@ -46,21 +47,20 @@ struct IncomeScreen: View {
     let today = ProductDraft.day(.now)
     let month = String(today.prefix(7))
     ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
-        Text(LocalDay.text(today, format: "MMMM yyyy"))
-          .font(.subheadline).foregroundStyle(Color.welcomeCaption)
+      VStack(alignment: .leading, spacing: 20) {
+        MovementsHeader(filter: $filter, label: "Registrar ingreso", add: { entry = .income })
+        SectionHeader(title: LocalDay.text(today, format: "MMMM yyyy"))
         if let deposits {
           let pending = deposits.filter { $0.transaction_id == nil }
             .sorted { ($0.expected_on, $0.description) < ($1.expected_on, $1.description) }
           if let next = pending.first {
             nextDeposit(next, today: today)
             if pending.count > 1 {
-              VStack(alignment: .leading, spacing: 10) {
-                SectionTitle("Después")
+              CardSection(title: "Después") {
                 ForEach(pending.dropFirst()) { item in
+                  if item.id != pending[1].id { BudgetLine() }
                   Button { recording = item } label: { depositRow(item) }
                     .buttonStyle(.plain)
-                  if item.id != pending.last?.id { Divider() }
                 }
               }
             }
@@ -74,18 +74,19 @@ struct IncomeScreen: View {
           ProgressView("Cargando ingresos…")
         }
         received(month)
-        NavigationLink(value: IncomeRoute.list) {
-          HStack {
-            Label("Ingresos recurrentes", systemImage: "calendar.badge.clock")
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption)
-          }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-        if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
-        if store.items.isEmpty && !store.loading && store.error == nil {
-          Button("Programar con Pepper", action: ask).frame(minHeight: 44)
+        VStack(spacing: 8) {
+          Button { programming = true } label: {
+            OptionRow("Programar ingreso recurrente", symbol: "calendar.badge.plus")
+          }.buttonStyle(.plain)
+          NavigationLink(value: IncomeRoute.list) {
+            OptionRow("Ingresos recurrentes", symbol: "calendar.badge.clock")
+          }.buttonStyle(.plain)
+          if store.items.isEmpty && !store.loading && store.error == nil {
+            Button(action: ask) { OptionRow(pepper: "Programar con Pepper") }.buttonStyle(.plain)
+          }
         }
-      }.padding(20)
+        if let error = store.error { Text(error).foregroundStyle(Color.pepperError) }
+      }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 22)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
     .safeAreaInset(edge: .top, spacing: 0) {
@@ -97,15 +98,6 @@ struct IncomeScreen: View {
           }
         }
       }.padding(.horizontal, 20)
-    }
-    .navigationTitle("Ingresos")
-    .toolbar {
-      ToolbarItemGroup(placement: .topBarTrailing) {
-        Button { entry = .income } label: { Image(systemName: "plus") }
-          .accessibilityLabel("Registrar ingreso")
-        Button { programming = true } label: { Image(systemName: "calendar.badge.plus") }
-          .accessibilityLabel("Programar ingreso recurrente")
-      }
     }
     .hidePotts(entry != nil || recording != nil || programming)
     .sheet(isPresented: $programming) {
@@ -145,7 +137,7 @@ struct IncomeScreen: View {
             .font(.subheadline).foregroundStyle(Color.welcomeCaption)
         }
         Spacer(minLength: 4)
-        ConceptIcon(name: deposit.description, category: "ingreso", size: 82, plain: true)
+        ConceptIcon(name: deposit.description, category: "ingreso", size: 82)
       }
       Button("Ya lo recibí") { recording = deposit }.buttonStyle(PepperPrimaryButton())
     }
@@ -164,15 +156,15 @@ struct IncomeScreen: View {
   }
 
   private func depositRow(_ deposit: ExpectedDeposit) -> some View {
-    HStack(spacing: 10) {
-      ConceptIcon(name: deposit.description)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(deposit.description)
+    HStack(spacing: 11) {
+      ConceptIcon(name: deposit.description, category: "ingreso", size: 38)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(deposit.description).rowName()
         Text(LocalDay.text(deposit.expected_on)).font(.footnote).foregroundStyle(Color.welcomeCaption)
       }
       Spacer(minLength: 5)
       Text(deposit.amount.text(deposit.currency)).monospacedDigit()
-    }.padding(.vertical, 5).contentShape(Rectangle())
+    }.frame(minHeight: 48).contentShape(Rectangle())
   }
 
   private func received(_ month: String) -> some View {
@@ -181,21 +173,16 @@ struct IncomeScreen: View {
     let totals = Dictionary(grouping: rows ?? [], by: \.currency).mapValues {
       $0.reduce(Decimal.zero) { $0 + ($1.personal_amount?.value ?? 0) }
     }
-    return VStack(alignment: .leading, spacing: 9) {
-      HStack {
-        SectionTitle("Recibido")
-        Spacer()
-        VStack(alignment: .trailing) {
-          ForEach(totals.keys.sorted(), id: \.self) { code in
-            Text(Amount(value: totals[code] ?? 0).text(code)).monospacedDigit()
-          }
-        }
-      }
+    return CardSection(
+      title: "Recibido",
+      detail: totals.isEmpty ? nil
+        : totals.keys.sorted().map { Amount(value: totals[$0] ?? 0).text($0) }.joined(separator: " y ")
+    ) {
       if let data = model.data, let rows {
         if rows.isEmpty { Text("Sin ingresos recibidos este mes").foregroundStyle(Color.welcomeCaption) }
         ForEach(rows) { item in
+          if item.id != rows.first?.id { BudgetLine() }
           HomeMovementRow(item: item, data: data, personal: true)
-          if item.id != rows.last?.id { Divider() }
         }
       } else if !model.loading {
         Text("No se pudieron cargar los ingresos recibidos.").foregroundStyle(Color.welcomeCaption)

@@ -20,20 +20,20 @@ struct HomeMovementRow: View {
     NavigationLink {
       MovementReceipt(expense: item, category: nil, data: data, personal: personal)
     } label: {
-      HStack(spacing: 10) {
+      HStack(spacing: 11) {
         if let symbol {
           Image(systemName: symbol).font(.title3).foregroundStyle(Color.pepper)
-            .frame(width: 44, height: 44)
-            .background(Color.pepperArtTile, in: RoundedRectangle(cornerRadius: 14))
+            .frame(width: 38, height: 38)
+            .background(Color.pepperMintStrong, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityHidden(true)
         } else {
-          ConceptIcon(name: item.description, category: item.kind == "income" ? "ingreso" : nil)
+          ConceptIcon(name: item.description, category: item.kind == "income" ? "ingreso" : nil, size: 38)
         }
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
           : AnyLayout(HStackLayout())
         layout {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(item.description)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(item.description).rowName()
             Text(subtitle).font(.footnote).foregroundStyle(Color.welcomeCaption)
           }
           Spacer(minLength: 4)
@@ -41,7 +41,7 @@ struct HomeMovementRow: View {
             .foregroundStyle(item.kind == "income" ? Color.pepper : Color.ink)
         }
       }
-      .frame(minHeight: 55)
+      .frame(minHeight: 48)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -49,10 +49,10 @@ struct HomeMovementRow: View {
   }
 
   private var subtitle: String {
-    let date = LocalDay.text(item.occurred_at)
+    let date = LocalDay.near(item.occurred_at)
     if item.isThirdPartyMovement { return date + " · Dinero de terceros" }
     let account = data.accounts.first { $0.id == item.account_id && $0.currency == item.currency }
-    return [date, account?.name].compactMap { $0 }.joined(separator: " · ")
+    return [date, account?.titled].compactMap { $0 }.joined(separator: " · ")
   }
 
   /// Money that only changes place has a symbol. Purchases and income have a drawing.
@@ -88,7 +88,7 @@ struct HomeGoalDetail: View {
               Text("de " + goal.amount.text(goal.currency)).foregroundStyle(Color.welcomeCaption)
             }
             Spacer(minLength: 0)
-            ConceptIcon(name: goal.name, category: "ahorro", size: 78, plain: true)
+            ConceptIcon(name: goal.name, category: "ahorro", size: 78)
           }
           ProgressView(value: goal.fraction).tint(Color.pepperGreen)
             .accessibilityLabel("Avance de la meta")

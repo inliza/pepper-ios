@@ -28,7 +28,7 @@ final class InboxUITests: XCTestCase {
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
 
-    let link = app.buttons["Bandeja · 3"]
+    let link = app.buttons["Bandeja, 3 por revisar"]
     XCTAssertTrue(link.waitForExistence(timeout: 8))
     while !link.isHittable { app.swipeUp() }
     link.tap()
@@ -68,7 +68,7 @@ final class InboxUITests: XCTestCase {
     app.buttons["Descartados"].tap()
     XCTAssertTrue(app.staticTexts["TotalEnergies"].waitForExistence(timeout: 5))
     app.navigationBars["Bandeja"].buttons.firstMatch.tap()
-    XCTAssertTrue(app.buttons["Bandeja · 1"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Bandeja, 1 por revisar"].waitForExistence(timeout: 5))
   }
 
   @MainActor func testSetsUpMailForwarding() {

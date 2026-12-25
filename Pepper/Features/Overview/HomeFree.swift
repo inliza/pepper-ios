@@ -6,54 +6,45 @@ struct FreeCard: View {
   let estimated: Bool
   let data: Dashboard
   @Binding var hidden: Bool
-  let jump: (PepperTab) -> Void
+  let jump: (PepperPlace) -> Void
   let editRate: () -> Void
   @State private var expanded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.dynamicTypeSize) private var size
 
-  private var quiet: Color { Color(red: 0.875, green: 0.961, blue: 0.925) }
+  private var quiet: Color { .heroCaption }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .top) {
-        Button { hidden.toggle() } label: {
-          Label("Libre para gastar", systemImage: hidden ? "eye.slash" : "eye")
-            .font(.subheadline).foregroundStyle(quiet).frame(minHeight: 34)
-        }.buttonStyle(.plain).accessibilityLabel(hidden ? "Mostrar saldo" : "Ocultar saldo")
-        Spacer(minLength: 6)
-        coin
-      }
-      Text(hidden ? "••••••" : prefix + free.amount.signedText("DOP"))
-        .font(.system(.largeTitle, weight: .bold)).monospacedDigit()
-        .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.6)
+    VStack(alignment: .leading, spacing: 4) {
+      HeroTitle(title: "Libre para gastar", hidden: $hidden)
+      Text(hidden ? "••••••" : free.amount.signedText("DOP"))
+        .heroFigure()
         .contentTransition(.numericText(value: NSDecimalNumber(decimal: free.amount.value).doubleValue))
         .animation(reduceMotion ? nil : .spring(duration: 0.7), value: free.amount.value)
         .accessibilityLabel(hidden ? "Saldo oculto" : "Libre para gastar, " + free.amount.signedText("DOP"))
         .accessibilityIdentifier("homeFree")
-      Text(rhythm).font(.subheadline).foregroundStyle(quiet).monospacedDigit()
+      Text(rhythm).font(.footnote).foregroundStyle(quiet).monospacedDigit()
         .fixedSize(horizontal: false, vertical: true)
       Button {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.4)) { expanded.toggle() }
       } label: {
-        HStack(spacing: 6) {
-          Text(expanded ? "Ocultar la cuenta" : "¿De dónde sale?")
-          Image(systemName: "chevron.down").font(.footnote).rotationEffect(.degrees(expanded ? 180 : 0))
-        }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+        Text(expanded ? "Ocultar la cuenta" : "¿De dónde sale?").font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityIdentifier("homeFreeDetail")
       if expanded { account.transition(.opacity) }
-      let chips = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8))
-        : AnyLayout(HStackLayout(spacing: 10))
-      chips {
-        chip("Disponible", free.accounts.available, "homeAvailableBalance") { jump(.accounts) }
-        chip("Por pagar", owed, "homeOwed") { jump(.budget) }
+      HeroChips {
+        chip("Disponible", free.accounts.available, "homeAvailableBalance") { jump(.products) }
+        chip("Por pagar", owed, "homeOwed", estimated: owesAbroad) { jump(.budget) }
       }
     }
-    .padding(19).foregroundStyle(.white)
-    .background(Color.pepperGreen, in: RoundedRectangle(cornerRadius: 30))
+    .overlay(alignment: .topTrailing) { HeroCoin(value: free.amount.value) }
+    .heroCard()
   }
 
   private var prefix: String { estimated ? "≈\u{00A0}" : "" }
+  /// Whether part of what is owed had to be converted.
+  private var owesAbroad: Bool {
+    data.payments.contains { $0.currency != "DOP" && $0.remaining.value > 0 }
+      || data.debts.keys.contains { $0 != "DOP" }
+  }
   private var owed: Amount {
     Amount(value: free.accounts.bills.value + free.accounts.cards.value)
   }
@@ -68,18 +59,6 @@ struct FreeCard: View {
     }
     if hidden || free.amount.value == 0 { return payday.prefix(1).uppercased() + payday.dropFirst() }
     return "≈\u{00A0}" + free.per_day.text("DOP") + " por día · " + payday
-  }
-
-  /// The coin hops when the figure changes.
-  private var coin: some View {
-    Image(ConceptArt.moneda.asset).resizable().scaledToFit().frame(width: 36, height: 36)
-      .keyframeAnimator(initialValue: CGFloat.zero, trigger: reduceMotion ? 0 : free.amount.value) {
-        $0.offset(y: $1)
-      } keyframes: { _ in
-        SpringKeyframe(-18, duration: 0.22)
-        SpringKeyframe(0, duration: 0.4, spring: .bouncy)
-      }
-      .accessibilityHidden(true)
   }
 
   private var account: some View {
@@ -145,20 +124,11 @@ struct FreeCard: View {
   }
 
   private func chip(
-    _ title: String, _ amount: Amount, _ id: String, action: @escaping () -> Void
+    _ title: String, _ amount: Amount, _ id: String, estimated: Bool = true, action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.footnote).foregroundStyle(quiet)
-        Text(hidden ? "••••" : prefix + amount.signedText("DOP"))
-          .font(.body.weight(.semibold)).monospacedDigit()
-          .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.6)
-      }
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-      .padding(.horizontal, 13).padding(.vertical, 7)
-      .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
-      .contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityIdentifier(id)
+    HeroChip(
+      title: title, amounts: [hidden ? "••••" : (estimated ? prefix : "") + amount.signedText("DOP")], action: action
+    ).accessibilityIdentifier(id)
   }
 }
 
@@ -180,24 +150,22 @@ struct HomeInboxCard: View {
       NavigationLink {
         InboxView(dashboard: model)
       } label: {
-        HStack(spacing: 6) {
-          SectionTitle("Bandeja · " + String(alerts.items.count) + (alerts.has_more ? "+" : ""))
-          Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
-            .accessibilityHidden(true)
-          Spacer(minLength: 0)
-        }.frame(minHeight: 44).contentShape(Rectangle())
-      }.buttonStyle(.plain).padding(.horizontal, 16)
+        SectionHeader(
+          title: "Bandeja",
+          detail: String(alerts.items.count) + (alerts.has_more ? "+" : "") + " por revisar", opens: true)
+      }.buttonStyle(.plain)
+        .accessibilityLabel("Bandeja, \(alerts.items.count) por revisar")
       if let alert = alerts.items.first {
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 11) {
             ConceptIcon(name: alert.title, category: alert.isIncome ? "ingreso" : nil, size: 38)
             VStack(alignment: .leading, spacing: 2) {
-              Text(alert.title)
-              Text([bank(alert), alert.dateText].compactMap { $0 }.joined(separator: " · "))
+              Text(alert.title).rowName()
+              Text(source(alert))
                 .font(.footnote).foregroundStyle(Color.welcomeCaption)
             }
             Spacer(minLength: 4)
-            if let amount = alert.amountText { Text(amount).monospacedDigit() }
+            if let amount = alert.amountText { Text(alert.isIncome ? amount : amount.replacing("− ", with: "")).monospacedDigit() }
           }
           if alert.blocker() == nil {
             HStack {
@@ -227,6 +195,12 @@ struct HomeInboxCard: View {
     .hidePotts(reviewing != nil)
   }
 
+  /// The account it moved, or the bank while the account is not known.
+  private func source(_ alert: BankAlert) -> String {
+    if alert.account != nil, let account = alert.accountText { return account }
+    return [bank(alert), alert.draft.occurred_at.map { LocalDay.text($0).lowercased() }]
+      .compactMap { $0 }.joined(separator: " · ")
+  }
   private func bank(_ alert: BankAlert) -> String {
     model.data?.banks.first { $0.code == alert.bank }?.name ?? alert.bank
   }
@@ -240,7 +214,7 @@ struct HomeInboxCard: View {
 struct HomeTipCard: View {
   let budget: MonthBudget
   let model: DashboardModel
-  let jump: (PepperTab) -> Void
+  let jump: (PepperPlace) -> Void
   @State private var saving = false
   @State private var failed = false
 
@@ -256,13 +230,9 @@ struct HomeTipCard: View {
   var body: some View {
     let tip = BudgetTip(budget) ?? fallback
     VStack(alignment: .leading, spacing: 7) {
-      SectionTitle("Pepper te sugiere").padding(.horizontal, 16)
+      SectionHeader(title: "Pepper te sugiere")
       VStack(alignment: .leading, spacing: 10) {
-        HStack(alignment: .top, spacing: 11) {
-          Image("pepper-asistente").resizable().scaledToFit().frame(width: 38, height: 38)
-            .accessibilityHidden(true)
-          Text(tip.text).frame(maxWidth: .infinity, alignment: .leading)
-        }
+        Text(tip.text).frame(maxWidth: .infinity, alignment: .leading)
         if failed {
           Text("No se pudo guardar. Inténtalo de nuevo.").font(.footnote)
             .foregroundStyle(Color.pepperError)
@@ -279,8 +249,8 @@ struct HomeTipCard: View {
 
   private func button(_ title: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.pepper)
-        .frame(maxWidth: .infinity, minHeight: 44).background(Color.pepperMintStrong, in: Capsule())
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+        .padding(.horizontal, 18).frame(minHeight: 44).background(Color.pepperGreen, in: Capsule())
     }.buttonStyle(.plain).accessibilityIdentifier("homeTipAction")
   }
 

@@ -26,7 +26,7 @@ struct EntryForm: View {
       ProductSheet(model: model, kind: .bank)
     } else if wallets.isEmpty {
       PepperSheet(title: "Registrar ingreso") {
-        Text("Primero agrega una cuenta bancaria o efectivo desde Cuentas.").padding()
+        Text("Primero agrega una cuenta bancaria o efectivo desde Productos.").padding()
       }
     } else {
       PepperSheet(

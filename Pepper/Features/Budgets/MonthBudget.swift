@@ -54,12 +54,19 @@ struct MonthBudget: Decodable, Sendable {
   let missing: [String]
   let free: Free?
   let income: Amount
+  /// Whether part of the income had to be converted.
+  var income_estimated: Bool?
   /// What the income of the month still has without a purpose. Nil without a known income.
   var unassigned: Amount?
   var groups: Groups
   let items: [Item]
   var categories: [Category]
 
+  /// Whether part of a group had to be converted.
+  func converts(_ group: Group) -> Bool {
+    group == .daily ? limited.contains { $0.currency != "DOP" }
+      : rows(group).contains { $0.currency != "DOP" }
+  }
   func total(_ group: Group) -> Total {
     switch group {
     case .daily: groups.daily

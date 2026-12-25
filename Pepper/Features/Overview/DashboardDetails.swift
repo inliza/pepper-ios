@@ -33,40 +33,6 @@ struct ForecastView: View {
   }
 }
 
-struct ActivityView: View {
-  let data: Dashboard
-  let repository: DashboardRepository
-  @State private var items: [Movement]?
-  @State private var failed = false
-  var body: some View {
-    List {
-      if let items {
-        if items.isEmpty { Text("Sin movimientos") }
-        ForEach(items) { m in
-          VStack(alignment: .leading) {
-            LabeledContent(m.description, value: m.amount.text(m.currency))
-            Text(data.route(m)).font(.footnote).foregroundStyle(.secondary)
-            Text(
-              ([
-                "income": "Ingreso", "expense": "Gasto", "card_payment": "Pago de tarjeta",
-                "loan_payment": "Pago de préstamo", "transfer": "Transferencia",
-                "exchange": "Cambio",
-              ][m.kind] ?? "Movimiento") + " · "
-                + LocalDay.text(m.occurred_at, format: "d MMM yyyy")
-            ).font(.caption)
-          }
-        }
-      } else if failed {
-        Text("No pudimos consultar los movimientos.")
-      } else {
-        ProgressView()
-      }
-    }.pepperList().navigationTitle("Actividad reciente").task {
-      do { items = try await repository.read("transactions") } catch { failed = true }
-    }
-  }
-}
-
 struct GoalsView: View {
   let repository: DashboardRepository
   @State private var scenarios: [ScenarioSummary]?

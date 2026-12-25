@@ -16,6 +16,6 @@ final class WelcomeUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Tu presupuesto, al día"].waitForExistence(timeout: 3))
     XCTAssertNotEqual(dots.value as? String, first)
     login.tap()
-    XCTAssertTrue(app.tabBars.buttons["Inicio"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.menu.buttons["Inicio"].firstMatch.waitForExistence(timeout: 10))
   }
 }

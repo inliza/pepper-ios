@@ -91,16 +91,16 @@ struct Dashboard: Sendable {
   var accounts: [Wallet] = []
   var alerts: Alerts?
   var loans: [LoanBody] = []
+  var cards: [CardDates] = []
   var banks: [BankCatalog.Bank] = []
   var custody: [CustodyRow]?
   var parties: [Party]?
   var activity, monthActivity, received, expenses: [Movement]?
+  func cardDates(_ account: Wallet) -> CardDates? { cards.first { $0.account_id == account.id } }
   func label(_ account: Wallet) -> String {
     let bank = banks.first { $0.id == account.institution_id }?.name
-    return [
-      bank == account.name ? nil : bank, account.name, account.last_four_digits.map { "••" + $0 },
-    ]
-    .compactMap { $0 }.joined(separator: " · ")
+    return [bank == account.name ? nil : bank, account.titled].compactMap { $0 }
+      .joined(separator: " · ")
   }
   func route(_ movement: Movement) -> String {
     func endpoint(_ id: String, _ code: String) -> String {
@@ -134,6 +134,14 @@ enum LocalDay {
     let day = ProductDraft.day(date), today = ProductDraft.day(now)
     guard day <= today else { return nil }
     return day == today ? now.ISO8601Format() : day + "T12:00:00-04:00"
+  }
+
+  /// "Hoy", "Ayer" or the date.
+  static func near(_ raw: String?, now: Date = .now) -> String {
+    let day = text(raw, format: "yyyy-MM-dd")
+    if day == ProductDraft.day(now) { return "Hoy" }
+    if day == ProductDraft.day(now.addingTimeInterval(-86_400)) { return "Ayer" }
+    return text(raw)
   }
 
   static func text(_ raw: String?, format: String = "d MMM") -> String {

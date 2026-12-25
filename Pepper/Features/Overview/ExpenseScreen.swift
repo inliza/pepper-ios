@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ExpenseScreen: View {
   let model: DashboardModel
+  @Binding var filter: MovementFilter
   let openBudget: () -> Void
   @State private var currency = "DOP"
   @State private var offset = 0
@@ -23,7 +24,10 @@ struct ExpenseScreen: View {
 
   var body: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 22) {
+      LazyVStack(alignment: .leading, spacing: 20) {
+        MovementsHeader(
+          filter: $filter, label: "Registrar gasto", disabled: model.data == nil,
+          add: { adding = true })
         if let data = model.data {
           if let activity = data.monthActivity {
             dashboard(data, activity: activity)
@@ -34,20 +38,16 @@ struct ExpenseScreen: View {
         } else if model.loading {
           ProgressView().frame(maxWidth: .infinity)
         }
+        if model.data != nil {
+          Button { showingRecurring = true } label: {
+            OptionRow("Gastos recurrentes", symbol: "calendar.badge.clock")
+          }.buttonStyle(.plain)
+        }
         if let error = model.error { Text(error).foregroundStyle(Color.pepperError) }
-      }.padding(.horizontal, 20).padding(.vertical, 12)
+      }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 22)
     }
     .foregroundStyle(Color.ink)
     .background(Color.pepperHomeSurface)
-    .navigationTitle("Gastos")
-    .toolbar {
-      ToolbarItemGroup(placement: .topBarTrailing) {
-        Button { adding = true } label: { Image(systemName: "plus") }
-          .accessibilityLabel("Registrar gasto").disabled(model.data == nil)
-        Button { showingRecurring = true } label: { Image(systemName: "calendar.badge.clock") }
-          .accessibilityLabel("Gastos recurrentes")
-      }
-    }
     .safeAreaInset(edge: .top, spacing: 0) {
       // The API only reverses scheduled deposits and bill payments, so there is no undo here.
       TransactionUndoBanner(undo: notice) {}.padding(.horizontal, 20)
@@ -89,11 +89,10 @@ struct ExpenseScreen: View {
         && $0.ends_on == ProductDraft.day(calendar.endOfMonth)
     }
 
-    return VStack(alignment: .leading, spacing: 24) {
+    return VStack(alignment: .leading, spacing: 20) {
       HStack {
-        Text(LocalDay.text(ProductDraft.day(calendar.today), format: "MMMM yyyy"))
-          .font(.subheadline).foregroundStyle(Color.welcomeCaption)
-        Spacer()
+        SectionHeader(title: LocalDay.text(ProductDraft.day(calendar.today), format: "MMMM yyyy"))
+        Spacer(minLength: 0)
         if currencies.count > 1 {
           Picker("Moneda", selection: Binding(get: { code }, set: { currency = $0 })) {
             ForEach(currencies, id: \.self) { Text($0).tag($0) }
@@ -169,7 +168,7 @@ struct ExpenseScreen: View {
         Button(action: openBudget) {
           Label("Presupuesto", systemImage: "chart.bar").font(.subheadline)
             .padding(.horizontal, 11).frame(minHeight: 44)
-            .background(Color.pepperSoft, in: Capsule())
+            .background(Color.pepperMintStrong, in: Capsule())
         }.buttonStyle(.plain)
       }
       if let budgets, !budgets.isEmpty {
@@ -182,7 +181,7 @@ struct ExpenseScreen: View {
           : "Quedan " + Amount(value: limit - spent).text(code) + " en categorías presupuestadas")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
       }
-    }
+    }.pepperCard()
   }
 
   private func progress(_ used: Decimal, limit: Decimal) -> Double {
@@ -199,9 +198,9 @@ struct ExpenseScreen: View {
       if $0.total != $1.total { return $0.total > $1.total }
       return $0.category.name < $1.category.name
     }
-    return VStack(alignment: .leading, spacing: 10) {
+    return VStack(alignment: .leading, spacing: 7) {
       if !sections.isEmpty {
-        SectionTitle("En qué se fue")
+        SectionHeader(title: "En qué se fue")
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
           ForEach(sections, id: \.category) { entry in
             let active = categoryFilter == entry.category
@@ -226,33 +225,33 @@ struct ExpenseScreen: View {
   }
 
   private func expenseList(_ items: [Movement], title: String, data: Dashboard) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
+    VStack(alignment: .leading, spacing: 7) {
       HStack {
-        SectionTitle(title)
-        Spacer(minLength: 0)
+        SectionHeader(title: title)
         if categoryFilter != nil {
-          Button("Quitar filtro") { categoryFilter = nil }.font(.subheadline)
+          Button("Quitar filtro") { categoryFilter = nil }.font(.subheadline).padding(.trailing, 16)
         }
-      }.padding(.bottom, 4)
-      if items.isEmpty {
-        Text("No gastaste nada este día.").foregroundStyle(Color.welcomeCaption).padding(.vertical, 12)
       }
-      ForEach(items) { expense in
-        let category = categoryName(expense)
-        NavigationLink {
-          MovementReceipt(expense: expense, category: category, data: data)
-            .expenseDetailTransition(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
-        } label: {
-          HStack(spacing: 10) {
-            ConceptIcon(name: expense.description, category: category, size: 46)
-            LedgerRow(item: expense, data: data, personal: true)
-          }
-          .padding(.vertical, 3)
-          .contentShape(Rectangle())
-          .expenseTransitionSource(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
-        }.buttonStyle(.plain).accessibilityIdentifier("expense-\(expense.id)")
-        if expense.id != items.last?.id { Divider() }
-      }
+      VStack(alignment: .leading, spacing: 10) {
+        if items.isEmpty {
+          Text("No gastaste nada este día.").foregroundStyle(Color.welcomeCaption)
+        }
+        ForEach(items) { expense in
+          let category = categoryName(expense)
+          if expense.id != items.first?.id { BudgetLine() }
+          NavigationLink {
+            MovementReceipt(expense: expense, category: category, data: data)
+              .expenseDetailTransition(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
+          } label: {
+            HStack(spacing: 11) {
+              ConceptIcon(name: expense.description, category: category, size: 38)
+              LedgerRow(item: expense, data: data, personal: true)
+            }
+            .contentShape(Rectangle())
+            .expenseTransitionSource(id: expense.id, namespace: detail, reduceMotion: reduceMotion)
+          }.buttonStyle(.plain).accessibilityIdentifier("expense-\(expense.id)")
+        }
+      }.pepperCard()
     }
   }
 }

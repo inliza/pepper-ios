@@ -32,49 +32,41 @@ struct RootView: View {
 
 enum PepperTab: Hashable, Identifiable {
   var id: Self { self }
-  case accounts, incomes, home, expenses, budget
+  case home, budget, movements, products
   var suggestions: [String] {
     switch self {
-    case .accounts:
-      ["¿Cuáles son mis saldos?", "¿Cuánto debo en tarjetas?", "Quiero agregar una cuenta"]
-    case .incomes:
-      ["Me regalaron 10k", "¿Cuándo vuelvo a cobrar?", "Quiero programar un ingreso recurrente"]
     case .home:
       [
         "¿Cómo voy este mes?", "Me regalaron 10k", "Gasté 850 en almuerzo",
         "¿Tengo movimientos pendientes?",
       ]
-    case .expenses: ["Gasté 850 en almuerzo", "¿Cuánto gasté este mes?", "¿En qué puedo recortar?"]
     case .budget:
       [
         "¿Cuánto puedo gastar?", "¿Qué pagos tengo vencidos?", "¿Qué debo pagar esta quincena?",
         "¿Cuándo termino mis préstamos?",
       ]
+    case .movements:
+      [
+        "Gasté 850 en almuerzo", "Me regalaron 10k", "¿Cuánto gasté este mes?",
+        "¿Cuándo vuelvo a cobrar?",
+      ]
+    case .products:
+      ["¿Cuáles son mis saldos?", "¿Cuánto debo en tarjetas?", "Quiero agregar una cuenta"]
     }
   }
 }
+
+/// Where a card or an option of one tab can lead.
+enum PepperPlace {
+  case budget, debts, movements, expenses, incomes, products
+}
+
 private struct DashboardTabs: View {
   let name: String
   let logout: () -> Void
-  // Keep the same outline when newer tab bars request a filled variant.
-  private func tabLabel(_ title: String, symbol: String) -> some View {
-    Label {
-      Text(title)
-    } icon: {
-      if let icon = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(weight: .regular)) {
-        Image(uiImage: icon).renderingMode(.template)
-      }
-    }
-    .environment(\.symbolVariants, .none)
-  }
-
-  private var expenseSymbol: String {
-    if #available(iOS 18.2, *) { return "receipt" }
-    return "doc.plaintext"
-  }
-
   @State private var tab = PepperTab.home
   @State private var incomes: IncomeStore
+  @State private var filter = MovementFilter.all
   @State private var path = [String]()
   @State private var incomePath = [IncomeRoute]()
   @State private var budgetPath = [BudgetRoute]()
@@ -92,16 +84,22 @@ private struct DashboardTabs: View {
   }
   var body: some View {
     TabView(selection: $tab) {
-      NavigationStack(path: $path) {
-        AccountsList(model: model, name: name).navigationDestination(for: String.self) {
-          ProductDetail(model: model, key: $0)
-        }
+      HomeView(name: name, logout: logout, model: model, jump: jump, ask: ask)
+        .floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
+        .menuBar($tab).tag(PepperTab.home)
+      NavigationStack(path: $budgetPath) {
+        BudgetScreen(model: model, jump: jump, ask: ask)
+          .navigationDestination(for: BudgetRoute.self) { route in
+            switch route {
+            case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask)
+            case .payments: PaymentsList(model: model)
+            case .forecast: ForecastView(projections: model.data?.projections ?? [])
+            }
+          }
       }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
-        .tabItem {
-          tabLabel("Cuentas", symbol: "creditcard")
-        }.tag(PepperTab.accounts)
+        .menuBar($tab).tag(PepperTab.budget)
       NavigationStack(path: $incomePath) {
-        IncomeScreen(store: incomes, model: model, ask: show)
+        MovementsScreen(model: model, incomes: incomes, filter: $filter, jump: jump, ask: ask)
           .navigationDestination(for: IncomeRoute.self) { route in
             switch route {
             case .list: IncomesList(store: incomes, ask: show)
@@ -109,30 +107,14 @@ private struct DashboardTabs: View {
             }
           }
       }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
-        .tabItem {
-          tabLabel("Ingresos", symbol: "arrow.down.circle")
-        }
-        .tag(PepperTab.incomes)
-      HomeView(name: name, logout: logout, model: model, jump: jump, ask: ask)
-        .floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show).tabItem {
-          tabLabel("Inicio", symbol: "house")
-        }.tag(PepperTab.home)
-      NavigationStack { ExpenseScreen(model: model, openBudget: { jump(.budget) }) }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
-        .tabItem {
-          tabLabel("Gastos", symbol: expenseSymbol)
-        }.tag(PepperTab.expenses)
-      NavigationStack(path: $budgetPath) {
-        BudgetScreen(model: model, jump: jump, ask: ask)
-          .navigationDestination(for: BudgetRoute.self) { route in
-            switch route {
-            case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask)
-            case .payments: PaymentsList(model: model)
-            }
+        .menuBar($tab).tag(PepperTab.movements)
+      NavigationStack(path: $path) {
+        ProductsScreen(model: model, name: name, ask: ask)
+          .navigationDestination(for: String.self) {
+            ProductDetail(model: model, key: $0, jump: jump, ask: ask)
           }
       }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
-        .tabItem {
-          tabLabel("Presupuesto", symbol: "chart.pie")
-        }.tag(PepperTab.budget)
+        .menuBar($tab).tag(PepperTab.products)
     }
     .task { await model.reload() }
     .task {
@@ -166,11 +148,19 @@ private struct DashboardTabs: View {
     if !chat.busy { chat.draft = phrase }
     show()
   }
-  func jump(_ target: PepperTab) {
-    if target == .accounts { path = [] }
-    if target == .incomes { incomePath = [] }
-    if target == .budget { budgetPath = [] }
-    tab = target
+  func jump(_ place: PepperPlace) {
+    switch place {
+    case .budget, .debts:
+      budgetPath = place == .debts ? [.group(.debts)] : []
+      tab = .budget
+    case .movements, .expenses, .incomes:
+      incomePath = []
+      filter = place == .expenses ? .expenses : place == .incomes ? .incomes : .all
+      tab = .movements
+    case .products:
+      path = []
+      tab = .products
+    }
   }
   func follow() {
     guard let target = destination else { return }
@@ -178,18 +168,19 @@ private struct DashboardTabs: View {
     switch target {
     case .account:
       path = target.path(in: model.data)
-      tab = .accounts
-    case .movements: tab = .expenses
+      tab = .products
+    case .movements: jump(.expenses)
     case .received: jump(.incomes)
     case .commitments:
       budgetPath = [.payments]
       tab = .budget
     case .income(let id):
-      tab = .incomes
+      filter = .incomes
       incomePath = [.list]
+      tab = .movements
       Task {
         await incomes.reload()
-        if tab == .incomes && incomePath == [.list] && incomes.error == nil {
+        if tab == .movements && incomePath == [.list] && incomes.error == nil {
           incomePath = incomes.path(for: id)
         }
       }

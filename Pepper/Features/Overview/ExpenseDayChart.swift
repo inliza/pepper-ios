@@ -42,7 +42,7 @@ struct ExpenseDayChart: View {
           }
         }
         Spacer(minLength: 0)
-        ConceptIcon(name: top?.name ?? "dinero", category: top?.category, size: 78, plain: true)
+        ConceptIcon(name: top?.name ?? "dinero", category: top?.category, size: 78)
           .contentTransition(.opacity)
       }
       GeometryReader { geometry in

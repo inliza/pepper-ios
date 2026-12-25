@@ -74,6 +74,6 @@ final class NavigationTests: XCTestCase {
     chat.error = "Error"
     XCTAssertTrue(chat.thinking)
     XCTAssertTrue(chat.hasError)
-    XCTAssertNotEqual(PepperTab.accounts.suggestions, PepperTab.home.suggestions)
+    XCTAssertNotEqual(PepperTab.products.suggestions, PepperTab.home.suggestions)
   }
 }

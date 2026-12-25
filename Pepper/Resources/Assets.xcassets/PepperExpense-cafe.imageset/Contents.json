@@ -3,6 +3,16 @@
     {
       "filename": "art.svg",
       "idiom": "universal"
+    },
+    {
+      "filename": "art-oscuro.svg",
+      "idiom": "universal",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
     }
   ],
   "info": {

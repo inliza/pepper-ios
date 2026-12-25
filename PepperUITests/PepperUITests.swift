@@ -14,7 +14,7 @@ final class PepperUITests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(app.images["homePepperLogo"].waitForExistence(timeout: 8))
-    app.tabBars.buttons["Cuentas"].tap()
+    app.menu.buttons["Productos"].firstMatch.tap()
     for (label, title) in [
       ("Cuenta de banco", "Agregar cuenta"), ("Efectivo", "Agregar efectivo"),
       ("Tarjeta de crédito", "Agregar tarjeta"), ("Préstamo", "Agregar préstamo"),
@@ -53,9 +53,9 @@ final class PepperUITests: XCTestCase {
     app.buttons["Nueva conversación"].tap()
     XCTAssertFalse(app.buttons["Enviar"].isEnabled)
     app.buttons["Cerrar Pepper"].tap()
-    app.tabBars.buttons["Gastos"].tap()
-    XCTAssertTrue(app.navigationBars["Gastos"].waitForExistence(timeout: 5))
-    app.tabBars.buttons["Inicio"].tap()
+    app.menu.buttons["Movimientos"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["screenTitle-Movimientos"].waitForExistence(timeout: 5))
+    app.menu.buttons["Inicio"].firstMatch.tap()
     app.buttons["Perfil"].tap()
     app.buttons["Cerrar sesión"].tap()
     app.buttons["Sí, cerrar sesión"].tap()
@@ -120,9 +120,10 @@ extension PepperUITests {
     shot.lifetime = .keepAlways
     add(shot)
     view.tap()
-    XCTAssertTrue(app.navigationBars["Detalle"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["US$300"].exists)
-    app.tabBars.buttons["Gastos"].tap()
+    let amount = app.staticTexts["productAmount"]
+    XCTAssertTrue(amount.waitForExistence(timeout: 5))
+    XCTAssertTrue(amount.label.contains("300"))
+    app.menu.buttons["Movimientos"].firstMatch.tap()
     XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 6))
     app.buttons["Abrir Pepper"].tap()
     XCTAssertTrue(view.waitForExistence(timeout: 5))
@@ -227,7 +228,7 @@ extension PepperUITests {
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
     let launcher = app.buttons["Abrir Pepper"]
     XCTAssertTrue(launcher.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.tabBars.buttons["Inicio"].isSelected)
+    XCTAssertTrue(app.menu.buttons["Inicio"].firstMatch.isSelected)
     XCTAssertGreaterThanOrEqual(launcher.frame.height, 50)
     launcher.tap()
     XCTAssertTrue(app.buttons["Cerrar Pepper"].waitForExistence(timeout: 6))
@@ -247,14 +248,14 @@ extension PepperUITests {
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 5) { app.buttons["googleLogin"].tap() }
-    let bar = app.tabBars.firstMatch
+    let bar = app.menu
     XCTAssertTrue(bar.waitForExistence(timeout: 10))
     let original = XCUIDevice.shared.appearance
     defer { XCUIDevice.shared.appearance = original }
     for style in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = style
-      for name in ["Inicio", "Cuentas", "Ingresos", "Gastos", "Presupuesto"] {
-        let button = bar.buttons[name]
+      for name in ["Inicio", "Presupuesto", "Movimientos", "Productos"] {
+        let button = bar.buttons[name].firstMatch
         button.tap()
         XCTAssertTrue(button.isSelected)
         let capture = XCTAttachment(screenshot: bar.screenshot())
@@ -276,8 +277,8 @@ extension PepperUITests {
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) {
       app.buttons["googleLogin"].tap()
     }
-    XCTAssertTrue(app.tabBars.buttons["Cuentas"].waitForExistence(timeout: 10))
-    app.tabBars.buttons["Cuentas"].tap()
+    XCTAssertTrue(app.menu.buttons["Productos"].firstMatch.waitForExistence(timeout: 10))
+    app.menu.buttons["Productos"].firstMatch.tap()
     app.buttons["Agregar producto"].tap()
     let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tercero"))
       .firstMatch
@@ -325,11 +326,11 @@ extension PepperUITests {
       #"{"id":"t1","created_at":"\#(Date.now.ISO8601Format())"}"#
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    let tab = app.tabBars.buttons["Presupuesto"]
+    let tab = app.menu.buttons["Presupuesto"].firstMatch
     XCTAssertTrue(tab.waitForExistence(timeout: 10))
     tab.tap()
     openPayments(app)
-    let bill = app.buttons["commitment-lights"]
+    let bill = app.buttons["payment-lights"]
     XCTAssertTrue(bill.waitForExistence(timeout: 5))
     bill.tap()
     let amount = app.textFields["Monto a pagar"]
@@ -370,7 +371,7 @@ extension PepperUITests {
       """
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    let tab = app.tabBars.buttons["Presupuesto"]
+    let tab = app.menu.buttons["Presupuesto"].firstMatch
     XCTAssertTrue(tab.waitForExistence(timeout: 10))
     tab.tap()
     openPayments(app)
@@ -396,12 +397,12 @@ extension PepperUITests {
     ).firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Agregado a tu presupuesto."].waitForExistence(timeout: 5))
 
-    app.buttons["commitment-fee"].tap()
+    app.buttons["payment-fee"].tap()
     XCTAssertTrue(app.buttons["Cerrar"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["Más opciones"].exists)
     app.buttons["Cerrar"].tap()
     XCTAssertTrue(app.buttons["Cerrar"].waitForNonExistence(timeout: 5))
-    app.buttons["commitment-net"].tap()
+    app.buttons["payment-net"].tap()
     let options = app.buttons["Más opciones"]
     XCTAssertTrue(options.waitForExistence(timeout: 5))
     options.tap()
@@ -424,9 +425,10 @@ extension PepperUITests {
       #"{"id":"new","created_at":"2026-12-23T15:00:00.000Z"}"#
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    XCTAssertTrue(app.tabBars.buttons["Cuentas"].waitForExistence(timeout: 10))
-    app.tabBars.buttons["Cuentas"].tap()
-    let transfer = app.buttons["Transferir entre cuentas"]
+    XCTAssertTrue(app.menu.buttons["Productos"].firstMatch.waitForExistence(timeout: 10))
+    app.menu.buttons["Productos"].firstMatch.tap()
+    app.buttons["Agregar producto"].tap()
+    let transfer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Transferir'")).firstMatch
     XCTAssertTrue(transfer.waitForExistence(timeout: 5))
     let list = XCTAttachment(screenshot: app.screenshot())
     list.name = "Cuentas con transferir"
@@ -436,12 +438,12 @@ extension PepperUITests {
     XCTAssertTrue(app.staticTexts["Transferir entre cuentas"].waitForExistence(timeout: 5))
     app.buttons["Cerrar"].tap()
 
-    app.buttons["walletToggle"].tap()
-    let account = app.buttons["walletAccount-bDOP"]
+    let account = app.buttons["product-bDOP"]
     XCTAssertTrue(account.waitForExistence(timeout: 5))
     account.tap()
-    app.navigationBars["Detalle"].buttons["Más opciones"].tap()
-    app.buttons["Transferir"].tap()
+    let option = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Transferir")).firstMatch
+    XCTAssertTrue(option.waitForExistence(timeout: 5))
+    option.tap()
     let sent = app.textFields["Monto que sale"]
     XCTAssertTrue(sent.waitForExistence(timeout: 5))
     sent.tap()
@@ -476,9 +478,8 @@ extension PepperUITests {
       #"{"id":"new","created_at":"2026-12-23T15:00:00.000Z"}"#
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    XCTAssertTrue(app.tabBars.buttons["Gastos"].waitForExistence(timeout: 10))
-    app.tabBars.buttons["Gastos"].tap()
-    let add = app.navigationBars["Gastos"].buttons["Registrar gasto"]
+    openMovements("Gastos", app)
+    let add = app.buttons["Registrar gasto"].firstMatch
     XCTAssertTrue(add.waitForExistence(timeout: 5))
     add.tap()
     let amount = app.textFields["Monto gastado"]
@@ -531,8 +532,7 @@ extension PepperUITests {
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) {
       app.buttons["googleLogin"].tap()
     }
-    XCTAssertTrue(app.tabBars.buttons["Gastos"].waitForExistence(timeout: 10))
-    app.tabBars.buttons["Gastos"].tap()
+    openMovements("Gastos", app)
     let bar = app.buttons["expenseDay-" + yesterday]
     XCTAssertTrue(bar.waitForExistence(timeout: 5))
     let total = app.staticTexts["expenseChartTotal"]
@@ -618,20 +618,17 @@ extension PepperUITests {
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
 
-    let tabs = app.tabBars.firstMatch
-    XCTAssertTrue(tabs.buttons["Cuentas"].waitForExistence(timeout: 8))
-    tabs.buttons["Cuentas"].tap()
-    let toggle = app.buttons["walletToggle"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Tarjetas y préstamos"].exists)
-    captureTab("Cuentas", app)
-    toggle.tap()
-    let account = app.buttons["walletAccount-dailyDOP"]
+    let tabs = app.menu
+    XCTAssertTrue(tabs.buttons["Productos"].firstMatch.waitForExistence(timeout: 8))
+    tabs.buttons["Productos"].firstMatch.tap()
+    let account = app.buttons["product-dailyDOP"]
     XCTAssertTrue(account.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Tarjetas"].exists)
+    captureTab("Productos", app)
     account.tap()
-    XCTAssertTrue(app.navigationBars["Detalle"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["productAmount"].waitForExistence(timeout: 5))
 
-    tabs.buttons["Ingresos"].tap()
+    openMovements("Ingresos", app)
     let receive = app.buttons["Ya lo recibí"]
     XCTAssertTrue(receive.waitForExistence(timeout: 5))
     captureTab("Ingresos", app)
@@ -639,9 +636,9 @@ extension PepperUITests {
     XCTAssertTrue(app.buttons["Confirmar ingreso"].waitForExistence(timeout: 5))
     app.buttons["Cerrar"].tap()
 
-    tabs.buttons["Presupuesto"].tap()
+    tabs.buttons["Presupuesto"].firstMatch.tap()
     openPayments(app)
-    let pay = app.buttons["commitment-lights"]
+    let pay = app.buttons["payment-lights"]
     XCTAssertTrue(pay.waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["commitmentTotal"].label.contains("500"))
     captureTab("Pagos", app)
@@ -669,9 +666,7 @@ extension PepperUITests {
       """
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    let gastos = app.tabBars.buttons["Gastos"]
-    XCTAssertTrue(gastos.waitForExistence(timeout: 8))
-    gastos.tap()
+    openMovements("Gastos", app)
     app.buttons["Gastos recurrentes"].tap()
     let expense = app.buttons["editExpense-luz"]
     XCTAssertTrue(expense.waitForExistence(timeout: 5))
@@ -699,9 +694,7 @@ extension PepperUITests {
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
-    let incomes = app.tabBars.buttons["Ingresos"]
-    XCTAssertTrue(incomes.waitForExistence(timeout: 8))
-    incomes.tap()
+    openMovements("Ingresos", app)
     app.buttons["Programar ingreso recurrente"].tap()
     let calendar = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Mensual")).firstMatch
     XCTAssertTrue(calendar.waitForExistence(timeout: 5))
@@ -714,5 +707,37 @@ extension PepperUITests {
     XCTAssertTrue(app.buttons["Viernes"].exists)
     app.buttons["Viernes"].tap()
     XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Viernes")).firstMatch.exists)
+  }
+}
+
+extension XCTestCase {
+  /// Waits until the rising keyboard stops moving the button.
+  @MainActor func save(_ title: String, _ app: XCUIApplication) {
+    let button = app.buttons[title]
+    let keyboard = app.keyboards.firstMatch
+    _ = keyboard.waitForExistence(timeout: 3)
+    let settled = expectation(
+      for: NSPredicate { _, _ in
+        !keyboard.exists || button.frame.maxY <= keyboard.frame.minY
+      }, evaluatedWith: nil)
+    wait(for: [settled], timeout: 5)
+    button.tap()
+  }
+
+  @MainActor func openMovements(_ filter: String, _ app: XCUIApplication) {
+    let tab = app.menu.buttons["Movimientos"].firstMatch
+    XCTAssertTrue(tab.waitForExistence(timeout: 10))
+    tab.tap()
+    let pill = app.buttons["movementFilter-" + filter]
+    XCTAssertTrue(pill.waitForExistence(timeout: 5))
+    pill.tap()
+    XCTAssertTrue(pill.isSelected)
+  }
+}
+
+extension XCUIApplication {
+  /// The four tabs at the bottom.
+  @MainActor var menu: XCUIElement {
+    descendants(matching: .any).matching(identifier: "menu").firstMatch
   }
 }

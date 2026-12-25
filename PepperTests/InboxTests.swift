@@ -71,7 +71,7 @@ final class InboxTests: XCTestCase {
   func testAlertShowsItsDataAndWhatBlocksIt() throws {
     let ready = try alert()
     XCTAssertEqual(ready.amountText, "− RD$1,250.55")
-    XCTAssertEqual(ready.accountText, "Diaria •• 1911")
+    XCTAssertEqual(ready.accountText, "Diaria ·· 1911")
     XCTAssertNil(ready.blocker(now: now))
     XCTAssertTrue(BankAlert.date("2025-12-21T02:10:00Z", now: now).hasPrefix("20 dic 2025 · 10:10"))
     XCTAssertTrue(BankAlert.date("2026-12-21T02:10:00Z", now: now).hasPrefix("20 dic · 10:10"))
@@ -83,7 +83,7 @@ final class InboxTests: XCTestCase {
       missing: #"["kind","account_id"]"#)
     XCTAssertEqual(partial.blocker(now: now), "Falta tipo y cuenta")
     XCTAssertEqual(partial.title, "Aviso sin concepto")
-    XCTAssertEqual(partial.accountText, "•• 0000")
+    XCTAssertEqual(partial.accountText, "·· 0000")
 
     XCTAssertNotNil(try alert(extraction: "unsupported").blocker(now: now))
     XCTAssertNotNil(ready.blocker(now: Date(timeIntervalSince1970: 0)))
@@ -100,7 +100,7 @@ final class InboxTests: XCTestCase {
       draft:
         #"{"kind":"expense","amount":"20.00","currency":"USD","card":"4321","description":"Tienda","occurred_at":"2025-12-19T12:00:00-04:00"}"#,
       missing: #"["account_id"]"#)
-    XCTAssertEqual(debit.accountText, "Tarjeta •• 4321")
+    XCTAssertEqual(debit.accountText, "Tarjeta ·· 4321")
     XCTAssertEqual(debit.blocker(now: now), "Falta cuenta")
 
     let own = try alert(

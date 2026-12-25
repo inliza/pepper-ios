@@ -1,0 +1,482 @@
+import SwiftUI
+
+/// When a card closes and when it is paid.
+struct CardDates: Codable, Equatable, Sendable {
+  let account_id: String
+  let closing_day: Int
+  var payment_day, payment_days_after_close: Int?
+
+  var text: String {
+    let close = "Corta el \(closing_day)"
+    if let payment_day { return close + ", paga el \(payment_day)" }
+    if let days = payment_days_after_close { return close + ", paga \(days) días después" }
+    return close
+  }
+}
+
+/// What the bank says today, against what Popps has.
+struct BalanceCorrection {
+  let account: Wallet
+  var amount: String
+
+  init(account: Wallet) {
+    self.account = account
+    let start = Self.current(account).map { max(0, $0) }
+    amount = start.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
+  }
+
+  var debt: Bool { ["credit_card", "loan"].contains(account.kind) }
+  var operation: String {
+    switch account.kind {
+    case "credit_card": "reconcile_card"
+    case "loan": "reconcile_loan"
+    default: "reconcile_balance"
+    }
+  }
+  /// The debt, or the whole balance with the money of others.
+  static func current(_ account: Wallet) -> Decimal? {
+    guard let balance = account.balance?.value else { return nil }
+    switch account.kind {
+    case "credit_card": return account.credit_limit.map { $0.value - balance }
+    case "loan": return -balance
+    default: return balance
+    }
+  }
+  /// Money in the account that is not the user's, or not classified yet.
+  var reserved: Decimal {
+    guard !debt, let balance = account.balance, let own = account.personal_balance else { return 0 }
+    return max(0, balance.value - own.value)
+  }
+  var difference: Decimal? {
+    guard let current = Self.current(account), let text = ProductDraft.decimal(amount),
+      let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
+    else { return nil }
+    return value - current
+  }
+  var problem: String? {
+    guard let difference, let current = Self.current(account) else { return nil }
+    return reserved > 0 && current + difference < reserved
+      ? "No alcanza para los " + Amount(value: reserved).text(account.currency)
+        + " que guardas de otros en esta cuenta." : nil
+  }
+  var arguments: [String: String]? {
+    guard let difference, difference != 0, problem == nil, let value = ProductDraft.decimal(amount)
+    else { return nil }
+    return [
+      "account_id": account.id, "currency": account.currency,
+      debt ? "actual_debt" : "actual_balance": value, "reason": "Corregido desde la app",
+    ]
+  }
+}
+
+struct CardPayment {
+  let card: Wallet
+  var amount: String
+
+  init(card: Wallet) {
+    self.card = card
+    amount = card.debt.map { NSDecimalNumber(decimal: $0).stringValue } ?? ""
+  }
+
+  static func sources(for card: Wallet, in all: [Wallet]) -> [Wallet] {
+    TransferDraft.accounts(all).filter { $0.currency == card.currency }
+  }
+  func payload(from source: Wallet, requestID: String, now: Date = .now) -> [String: String]? {
+    guard card.kind == "credit_card", !Self.sources(for: card, in: [source]).isEmpty,
+      let value = ProductDraft.decimal(amount, positive: true)
+    else { return nil }
+    return [
+      "kind": "card_payment", "account_id": source.id, "destination_account_id": card.id,
+      "currency": card.currency, "amount": value, "description": "Pago de " + card.name,
+      "occurred_at": now.ISO8601Format(), "external_id": "pepper-card-payment:" + requestID,
+    ]
+  }
+}
+
+extension DashboardRepository {
+  private struct OperationRequest: Encodable {
+    let operation: String
+    let args: [String: String]
+  }
+
+  /// The same correction the assistant prepares. The user already saw the difference.
+  func correct(_ correction: BalanceCorrection) async throws {
+    guard let args = correction.arguments else { throw APIClient.APIError.invalidResponse }
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.correct(correction) { return }
+    #endif
+    let token = try await PepperSession.shared.bearer()
+    let data = try await api.financeData(
+      "agent/operations", bearer: token,
+      payload: JSONEncoder().encode(OperationRequest(operation: correction.operation, args: args)),
+      method: "POST")
+    let proposal = try JSONDecoder().decode(PottsDecision.self, from: data).proposal_id
+    guard try await decide(proposal, confirm: true).state == "completed" else {
+      throw APIClient.APIError.invalidResponse
+    }
+  }
+
+  func rename(_ account: Wallet, to name: String) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.change(account.id, { $0["name"] = name }) { return }
+    #endif
+    try await save("accounts/" + account.id, body: ["name": name], method: "PATCH")
+  }
+
+  func setCardLimit(_ card: Wallet, to limit: String) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.limit(card, to: limit) { return }
+    #endif
+    try await save(
+      "accounts/" + card.id + "/limit", body: ["currency": card.currency, "credit_limit": limit],
+      method: "PATCH")
+  }
+
+  func setCardDates(_ dates: CardDates, replacing: Bool) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.dates(dates) { return }
+    #endif
+    struct Change: Encodable {
+      let closing_day: Int
+      let payment_day, payment_days_after_close: Int?
+    }
+    let encoder = JSONEncoder()
+    let payload =
+      replacing
+      ? try encoder.encode(
+        Change(
+          closing_day: dates.closing_day, payment_day: dates.payment_day,
+          payment_days_after_close: dates.payment_days_after_close))
+      : try encoder.encode(dates)
+    let token = try await PepperSession.shared.bearer()
+    _ = try await api.financeData(
+      replacing ? "schedules/cards/" + dates.account_id : "schedules/cards", bearer: token,
+      payload: payload, method: replacing ? "PATCH" : "POST")
+  }
+}
+
+/// A sheet that saves one change of a product and says what happened.
+private struct ProductEditSheet<Fields: View>: View {
+  let title, action: String
+  let valid: Bool
+  let save: () async throws -> Void
+  let saved: () -> Void
+  let model: DashboardModel
+  @ViewBuilder let fields: () -> Fields
+  @State private var saving = false
+  @State private var error: String?
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    PepperSheet(
+      title: title, action: action, saving: saving, disabled: !valid, message: error,
+      submit: { Task { await submit() } }, content: fields)
+      .presentationDetents([.medium, .large])
+  }
+
+  private func submit() async {
+    guard valid, !saving else { return }
+    saving = true
+    error = nil
+    defer { saving = false }
+    do {
+      try await save()
+    } catch APIClient.APIError.unauthorized {
+      error = "Tu sesión venció. Cierra sesión y vuelve a entrar."
+      return
+    } catch {
+      self.error = "No pudimos guardar el cambio. Revisa los datos y la conexión."
+      return
+    }
+    saved()
+    dismiss()
+    await model.reload()
+  }
+}
+
+private struct SheetNote: View {
+  let text: String
+  var error = false
+  init(_ text: String, error: Bool = false) {
+    self.text = text
+    self.error = error
+  }
+  var body: some View {
+    Text(text).font(.footnote).foregroundStyle(error ? Color.pepperError : Color.welcomeCaption)
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+  }
+}
+
+struct CorrectionSheet: View {
+  let model: DashboardModel
+  let saved: (String) -> Void
+  @State private var draft: BalanceCorrection
+
+  init(model: DashboardModel, account: Wallet, saved: @escaping (String) -> Void) {
+    self.model = model
+    self.saved = saved
+    _draft = State(initialValue: BalanceCorrection(account: account))
+  }
+
+  var body: some View {
+    let account = draft.account
+    ProductEditSheet(
+      title: draft.debt ? "Corregir lo que debes" : "Corregir balance", action: "Guardar",
+      valid: draft.arguments != nil, save: { try await model.repository.correct(draft) },
+      saved: { saved(draft.debt ? "Deuda corregida." : "Balance corregido.") }, model: model
+    ) {
+      PepperAmount(
+        label: draft.debt ? "Lo que debes hoy"
+          : account.kind == "cash" ? "Lo que tienes hoy" : "Lo que dice tu banco hoy",
+        currency: account.currency, amount: $draft.amount, suggested: true
+      ).padding(.bottom, 12)
+      if let problem = draft.problem {
+        SheetNote(problem, error: true)
+      } else if let change = draft.difference, change != 0 {
+        AdaptiveRow {
+          Text(change > 0 ? "Popps le suma" : "Popps le resta")
+        } value: {
+          Text(Amount(value: abs(change)).text(account.currency)).monospacedDigit()
+        }.padding(.vertical, 8).accessibilityIdentifier("correctionDifference")
+      }
+      if draft.reserved > 0 {
+        SheetNote(
+          "Escribe el total, con los " + Amount(value: draft.reserved).text(account.currency)
+            + " que guardas de otros.")
+      }
+      SheetNote(
+        draft.debt
+          ? "Escribe toda la deuda, no el pago mínimo. No se registra como pago ni como gasto."
+          : "No se registra como ingreso ni como gasto. Si te falta un movimiento, mejor regístralo.")
+    }
+  }
+}
+
+struct RenameSheet: View {
+  let model: DashboardModel
+  let account: Wallet
+  let saved: (String) -> Void
+  @State private var name = ""
+
+  private var valid: String? {
+    let text = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return (1...100).contains(text.utf16.count) && text != account.name ? text : nil
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Cambiar nombre", action: "Guardar nombre", valid: valid != nil,
+      save: { if let valid { try await model.repository.rename(account, to: valid) } },
+      saved: { saved("Nombre cambiado.") }, model: model
+    ) {
+      PepperRow(label: "Nombre") {
+        TextField("Nombre", text: $name).accessibilityLabel("Nombre del producto")
+      }
+    }.onAppear { name = account.name }
+  }
+}
+
+struct CardLimitSheet: View {
+  let model: DashboardModel
+  let card: Wallet
+  let saved: (String) -> Void
+  @State private var limit: String
+
+  init(model: DashboardModel, card: Wallet, saved: @escaping (String) -> Void) {
+    self.model = model
+    self.card = card
+    self.saved = saved
+    _limit = State(
+      initialValue: card.credit_limit.map { NSDecimalNumber(decimal: $0.value).stringValue } ?? "")
+  }
+
+  private var valid: String? {
+    guard let text = ProductDraft.decimal(limit, positive: true),
+      Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) != card.credit_limit?.value
+    else { return nil }
+    return text
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Cambiar límite", action: "Guardar límite", valid: valid != nil,
+      save: { if let valid { try await model.repository.setCardLimit(card, to: valid) } },
+      saved: { saved("Límite cambiado.") }, model: model
+    ) {
+      PepperAmount(
+        label: "Límite de crédito", currency: card.currency, amount: $limit, suggested: true
+      ).padding(.bottom, 12)
+      SheetNote("Cambia cuánto te queda disponible. Lo que debes sigue igual.")
+    }
+  }
+}
+
+struct CardDatesSheet: View {
+  private enum Rule: String, CaseIterable, Identifiable {
+    case day = "Un día fijo"
+    case after = "Días tras el corte"
+    var id: Self { self }
+  }
+  let model: DashboardModel
+  let card: Wallet
+  let current: CardDates?
+  let saved: (String) -> Void
+  @State private var closing = 15
+  @State private var rule = Rule.day
+  @State private var payment = 5
+  @State private var days = 20
+
+  private var dates: CardDates {
+    CardDates(
+      account_id: card.id, closing_day: closing, payment_day: rule == .day ? payment : nil,
+      payment_days_after_close: rule == .after ? days : nil)
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Corte y pago", action: "Guardar fechas", valid: dates != current,
+      save: { try await model.repository.setCardDates(dates, replacing: current != nil) },
+      saved: { saved("Fechas guardadas.") }, model: model
+    ) {
+      picker("Día de corte", $closing, 1...31)
+      PepperRow(label: "Se paga") {
+        Picker("Se paga", selection: $rule) {
+          ForEach(Rule.allCases) { Text($0.rawValue).tag($0) }
+        }.labelsHidden()
+      }
+      if rule == .day {
+        picker("Día de pago", $payment, 1...31)
+      } else {
+        picker("Días tras el corte", $days, 1...60)
+      }
+      SheetNote("Con esto Popps calcula tu próximo pago. Los pagos que ya registraste no cambian.")
+    }
+    .onAppear {
+      guard let current else { return }
+      closing = current.closing_day
+      rule = current.payment_days_after_close == nil ? .day : .after
+      payment = current.payment_day ?? payment
+      days = current.payment_days_after_close ?? days
+    }
+  }
+
+  private func picker(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+    PepperRow(label: title) {
+      Picker(title, selection: value) { ForEach(range, id: \.self) { Text(String($0)).tag($0) } }
+        .labelsHidden()
+    }
+  }
+}
+
+/// A payment to a card that has no statement waiting for it.
+struct CardPaymentSheet: View {
+  let model: DashboardModel
+  let saved: (String) -> Void
+  @State private var draft: CardPayment
+  @State private var source = ""
+  @State private var requestID = UUID().uuidString
+
+  init(model: DashboardModel, card: Wallet, saved: @escaping (String) -> Void) {
+    self.model = model
+    self.saved = saved
+    _draft = State(initialValue: CardPayment(card: card))
+  }
+
+  private var sources: [Wallet] { CardPayment.sources(for: draft.card, in: model.data?.accounts ?? []) }
+  private var payload: [String: String]? {
+    sources.first { $0.key == source }.flatMap { draft.payload(from: $0, requestID: requestID) }
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Pagar " + draft.card.name, action: "Registrar pago", valid: payload != nil,
+      save: { if let payload { try await pay(payload) } },
+      saved: { saved("Pago registrado.") }, model: model
+    ) {
+      PepperAmount(
+        label: "Monto pagado", currency: draft.card.currency, amount: $draft.amount, suggested: true
+      ).padding(.bottom, 12)
+      if sources.isEmpty {
+        SheetNote("Agrega una cuenta o efectivo en " + draft.card.currency + " para registrar el pago.")
+      } else {
+        PepperRow(label: "Sale de") {
+          Picker("Sale de", selection: $source) {
+            Text("Elige una cuenta").tag("")
+            ForEach(sources, id: \.key) { Text(model.data?.label($0) ?? $0.name).tag($0.key) }
+          }.labelsHidden()
+        }
+      }
+      SheetNote("Popps lo registra. No mueve dinero en tu banco ni cuenta como otro gasto.")
+    }.onAppear { if sources.count == 1 { source = sources[0].key } }
+  }
+
+  private func pay(_ payload: [String: String]) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if DemoProducts.pay(draft, from: source) { return }
+    #endif
+    do {
+      _ = try await model.repository.recordTransaction(payload)
+    } catch APIClient.APIError.conflict {
+      // An earlier attempt with this identifier was stored even though its response was lost.
+    }
+  }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+  /// The products of the demo. Changes last until the app closes.
+  @MainActor enum DemoProducts {
+    static let active = ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest")
+    private static var rows = read("PEPPER_TEST_ACCOUNTS") as? [[String: Any]] ?? []
+    private static var cards: [CardDates] = decode(read("PEPPER_TEST_CARDS")) ?? []
+    static var wallets: [Wallet] { decode(rows) ?? [] }
+    static var dates: [CardDates] { cards }
+    static var loans: [LoanBody] { decode(read("PEPPER_TEST_LOANS")) ?? [] }
+
+    private static func read(_ key: String) -> Any {
+      let json = ProcessInfo.processInfo.environment[key] ?? "[]"
+      return (try? JSONSerialization.jsonObject(with: Data(json.utf8))) ?? []
+    }
+    private static func decode<T: Decodable>(_ value: Any) -> T? {
+      (try? JSONSerialization.data(withJSONObject: value))
+        .flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    static func change(_ id: String, currency: String? = nil, _ edit: (inout [String: Any]) -> Void) -> Bool {
+      guard active else { return false }
+      for i in rows.indices
+      where rows[i]["id"] as? String == id
+        && (currency == nil || rows[i]["currency"] as? String == currency)
+      { edit(&rows[i]) }
+      return true
+    }
+    private static func add(_ delta: Decimal, to account: Wallet, limit: String? = nil) -> Bool {
+      change(account.id, currency: account.currency) { row in
+        for key in ["balance", "personal_balance"] {
+          if let text = row[key] as? String, let value = Decimal(string: text) {
+            row[key] = NSDecimalNumber(decimal: value + delta).stringValue
+          }
+        }
+        if let limit { row["credit_limit"] = limit }
+      }
+    }
+    static func correct(_ correction: BalanceCorrection) -> Bool {
+      let delta = correction.difference ?? 0
+      return add(correction.debt ? -delta : delta, to: correction.account)
+    }
+    static func limit(_ card: Wallet, to limit: String) -> Bool {
+      add((Decimal(string: limit) ?? 0) - (card.credit_limit?.value ?? 0), to: card, limit: limit)
+    }
+    static func dates(_ next: CardDates) -> Bool {
+      guard active else { return false }
+      cards.removeAll { $0.account_id == next.account_id }
+      cards.append(next)
+      return true
+    }
+    static func pay(_ payment: CardPayment, from key: String) -> Bool {
+      guard active, let amount = TransferDraft.number(payment.amount),
+        let source = wallets.first(where: { $0.key == key })
+      else { return false }
+      return add(-amount, to: source) && add(amount, to: payment.card)
+    }
+  }
+#endif

@@ -1,0 +1,245 @@
+import SwiftUI
+
+/// One product: its figure, what can be done with it and its movements.
+struct ProductDetail: View {
+  private enum Action: Identifiable {
+    case pay, bill(Payment), correct, limit, dates, transfer, rename, institution, instalments
+    var id: String {
+      if case .bill(let bill) = self { return "bill-" + bill.id }
+      return String(describing: self)
+    }
+  }
+  let model: DashboardModel
+  let key: String
+  let jump: (PepperPlace) -> Void
+  let ask: (String) -> Void
+  @State private var action: Action?
+  @State private var notice = TransactionUndo()
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        if let data = model.data, let account = data.accounts.first(where: { $0.key == key }) {
+          hero(account, data)
+          VStack(alignment: .leading, spacing: 7) {
+            SectionHeader(title: "Opciones")
+            VStack(spacing: 8) { options(account, data) }
+          }
+          if account.kind == "loan", let loan = data.loan(account) { terms(loan, account) }
+          AccountActivity(account: account, model: model, data: data)
+        } else if model.data != nil {
+          Text("Este producto ya no está disponible.").foregroundStyle(Color.welcomeCaption)
+        }
+      }.padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 22)
+    }
+    .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
+    .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+    .hidePotts(action != nil)
+    .refreshable { await model.reload() }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      TransactionUndoBanner(undo: notice) {
+        Task { if await notice.undo(using: model.repository) { await model.reload() } }
+      }.padding(.horizontal, 20)
+    }
+    .sheet(item: $action) { item in
+      if let account = model.data?.accounts.first(where: { $0.key == key }) {
+        sheet(item, account)
+      }
+    }
+  }
+
+  @ViewBuilder private func sheet(_ item: Action, _ account: Wallet) -> some View {
+    let saved = { (message: String) in notice.present(message, for: nil) }
+    switch item {
+    case .pay: CardPaymentSheet(model: model, card: account, saved: saved)
+    case .bill(let bill): PaymentSheet(bill: bill, model: model, undo: notice)
+    case .correct: CorrectionSheet(model: model, account: account, saved: saved)
+    case .limit: CardLimitSheet(model: model, card: account, saved: saved)
+    case .dates:
+      CardDatesSheet(
+        model: model, card: account, current: model.data?.cardDates(account), saved: saved)
+    case .transfer: TransferSheet(model: model, source: key, saved: saved)
+    case .rename: RenameSheet(model: model, account: account, saved: saved)
+    case .institution: InstitutionSheet(model: model, account: account, saved: saved)
+    case .instalments: ProductSheet(model: model, kind: .loan, existing: account)
+    }
+  }
+
+  private func hero(_ account: Wallet, _ data: Dashboard) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(account.titled).font(.subheadline).foregroundStyle(Color.heroCaption)
+        .accessibilityAddTraits(.isHeader)
+      Text(account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel)
+        .heroFigure()
+        .accessibilityLabel(account.amountLabel).accessibilityIdentifier("productAmount")
+      Text(subtitle(account, data)).font(.footnote).monospacedDigit().foregroundStyle(Color.heroCaption)
+        .accessibilityIdentifier("productDetail")
+      if let bank = data.bank(of: account), bank != account.name {
+        Text(bank).font(.footnote).foregroundStyle(Color.heroCaption)
+      }
+    }.heroCard()
+  }
+
+  private func subtitle(_ account: Wallet, _ data: Dashboard) -> String {
+    let code = account.currency
+    switch account.kind {
+    case "credit_card":
+      guard let left = account.balance?.value else { return "Debes" }
+      return left < 0
+        ? "Debes · te pasaste del límite por " + Amount(value: -left).text(code)
+        : "Debes · te quedan " + Amount(value: left).text(code) + " de límite"
+    case "loan":
+      return data.loan(account).map { "Debes · cuota de " + $0.fee.text(code) } ?? "Debes"
+    case "receivable": return "Por cobrar"
+    default:
+      guard account.held > 0 else { return "Disponible" }
+      let owners = (data.custody ?? []).filter {
+        $0.account_id == account.id && $0.currency == code && $0.amount.value > 0
+      }
+      let names = Set(owners.map(\.title))
+      let whose = names.count == 1 && owners.first?.kind != "pending" ? names.first : nil
+      return "Tuyo · otros " + Amount(value: account.held).text(code)
+        + (whose.map { " son de " + $0 } ?? " no son tuyos o están por identificar")
+    }
+  }
+
+  @ViewBuilder private func options(_ account: Wallet, _ data: Dashboard) -> some View {
+    switch account.kind {
+    case "credit_card":
+      if let debt = account.debt, debt > 0 {
+        option("Marcar como pagada", "Registra el pago desde tu cuenta", "checkmark") {
+          let bill = data.pending(account.currency).first { $0.account_id == account.id }
+          action = bill.map { .bill($0) } ?? .pay
+        }
+      }
+      if account.debt != nil {
+        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") { action = .correct }
+        option("Cambiar límite", account.credit_limit?.text(account.currency), "arrow.up.arrow.down") {
+          action = .limit
+        }
+      }
+      option("Corte y pago", data.cardDates(account)?.text ?? "Agregar fechas", "calendar") {
+        action = .dates
+      }
+    case "loan":
+      if data.loan(account) == nil {
+        option("Completar cuotas", "Monto original, tasa y fecha", "calendar.badge.plus") {
+          action = .instalments
+        }
+      } else {
+        option("Ver la cuota", "En Presupuesto, Deudas", "calendar") { jump(.debts) }
+      }
+      if account.balance != nil {
+        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") { action = .correct }
+      }
+    case "bank", "cash":
+      if account.balance != nil {
+        option(
+          "Corregir balance",
+          account.kind == "cash" ? "Si no coincide con lo que tienes" : "Si no coincide con tu banco",
+          "equal"
+        ) { action = .correct }
+      }
+      if TransferDraft.accounts(data.accounts).count > 1 {
+        option("Transferir", "A otra de tus cuentas", "arrow.left.arrow.right") { action = .transfer }
+      }
+    default: EmptyView()
+    }
+    option("Cambiar nombre", nil, "pencil") { action = .rename }
+    if ["bank", "credit_card", "loan"].contains(account.kind) {
+      option("Banco y últimos dígitos", "Para reconocer sus avisos", "building.columns") {
+        action = .institution
+      }
+    }
+    if let phrase = Self.phrase(account) {
+      Button { ask(phrase) } label: {
+        OptionRow(pepper: "Pedírselo a Pepper", detail: "«" + phrase + "»")
+      }.buttonStyle(.plain)
+    }
+  }
+
+  /// A correction with today's figure, ready to edit in the chat.
+  static func phrase(_ account: Wallet) -> String? {
+    guard let current = BalanceCorrection.current(account) else { return nil }
+    let amount = Amount(value: max(0, current)).text(account.currency)
+    func named(_ kind: String, _ pattern: String) -> String {
+      account.name.lowercased().hasPrefix(pattern) ? account.name : kind + " " + account.name
+    }
+    switch account.kind {
+    case "credit_card": return "La deuda de mi \(named("tarjeta", "tarjeta")) es \(amount)"
+    case "loan": return "La deuda de mi \(named("préstamo", "préstamo")) es \(amount)"
+    case "bank", "cash": return "El balance de \(account.name) es \(amount)"
+    default: return nil
+    }
+  }
+
+  private func option(
+    _ title: String, _ detail: String?, _ symbol: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) { OptionRow(title, detail: detail, symbol: symbol) }.buttonStyle(.plain)
+  }
+
+  private func terms(_ loan: LoanBody, _ account: Wallet) -> some View {
+    CardSection(title: "Cuotas") {
+      term("Cuota mensual", loan.fee.text(account.currency))
+      BudgetLine()
+      term("Tasa anual", (Decimal(string: loan.annual_rate) ?? 0).formatted() + " %")
+      BudgetLine()
+      term("Primera cuota", LocalDay.text(loan.next_due_date, format: "d MMM yyyy").lowercased())
+      if let last = loan.last_due_date {
+        BudgetLine()
+        term("Última cuota", LocalDay.text(last, format: "d MMM yyyy").lowercased())
+      }
+    }
+  }
+  private func term(_ name: String, _ value: String) -> some View {
+    AdaptiveRow { Text(name) } value: { Text(value).monospacedDigit().foregroundStyle(Color.welcomeCaption) }
+      .frame(minHeight: 32)
+  }
+}
+
+private struct InstitutionSheet: View {
+  let model: DashboardModel
+  let account: Wallet
+  let saved: (String) -> Void
+  @State private var institution = ""
+  @State private var digits = ""
+  @State private var saving = false
+  @State private var error: String?
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    PepperSheet(
+      title: account.name, action: "Guardar", saving: saving,
+      disabled: institution.isEmpty || digits.wholeMatch(of: /[0-9]{4}/) == nil, message: error,
+      submit: { Task { await save() } }
+    ) {
+      InstitutionFields(banks: model.data?.banks ?? [], institution: $institution, digits: $digits)
+      Text("Se aplica a todas las monedas de este producto. Con estos datos Popps sabe a cuál pertenece cada aviso de tu banco.")
+        .font(.footnote).foregroundStyle(Color.welcomeCaption)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+    }
+    .presentationDetents([.medium, .large])
+    .onAppear {
+      institution = account.institution_id ?? ""
+      digits = account.last_four_digits ?? ""
+    }
+  }
+
+  private func save() async {
+    guard !saving else { return }
+    saving = true
+    error = nil
+    defer { saving = false }
+    do {
+      try await model.repository.save(
+        "accounts/" + account.id + "/identity",
+        body: ["institution_id": institution, "last_four_digits": digits], method: "PATCH")
+      saved("Banco guardado.")
+      dismiss()
+      await model.reload()
+    } catch {
+      self.error = "No pudimos guardar el banco. Revisa la conexión e inténtalo de nuevo."
+    }
+  }
+}

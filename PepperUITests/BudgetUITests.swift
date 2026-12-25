@@ -83,8 +83,8 @@ final class BudgetUITests: XCTestCase {
 
   @MainActor func testBudgetGroupsAndLimits() {
     let app = launch()
-    app.tabBars.buttons["Presupuesto"].tap()
-    XCTAssertTrue(app.navigationBars["Presupuesto"].waitForExistence(timeout: 5))
+    app.menu.buttons["Presupuesto"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["screenTitle-Presupuesto"].waitForExistence(timeout: 5))
     capture("Presupuesto", app)
     let market = app.buttons["budgetCategory-superDOP"]
     XCTAssertTrue(market.waitForExistence(timeout: 5))
@@ -132,6 +132,9 @@ final class BudgetUITests: XCTestCase {
     let folded = NSPredicate { button, _ in ((button as? XCUIElement)?.frame.width ?? 999) < 60 }
     wait(for: [XCTNSPredicateExpectation(predicate: folded, object: pepper)], timeout: 8)
     XCTAssertTrue(pepper.isHittable)
+    // Home may fit in the screen. The budget is always longer.
+    app.menu.buttons["Presupuesto"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["budgetGroup-daily"].waitForExistence(timeout: 5))
     app.swipeUp()
     let away = NSPredicate { button, _ in (button as? XCUIElement)?.isHittable == false }
     wait(for: [XCTNSPredicateExpectation(predicate: away, object: pepper)], timeout: 5)
@@ -142,7 +145,7 @@ final class BudgetUITests: XCTestCase {
 
   @MainActor private func reach(_ element: XCUIElement, _ app: XCUIApplication) {
     // The tab bar covers the end of the screen, so an element there cannot be tapped yet.
-    let limit = app.tabBars.firstMatch.frame.minY
+    let limit = app.menu.frame.minY
     for _ in 0..<6 where !element.isHittable || element.frame.maxY > limit { app.swipeUp(velocity: .slow) }
     XCTAssertTrue(element.isHittable, element.debugDescription)
   }

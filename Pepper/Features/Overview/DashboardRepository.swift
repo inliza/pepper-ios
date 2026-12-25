@@ -31,7 +31,7 @@ struct DashboardRepository: Sendable {
     return try await Dashboard(
       positions: positions, consolidated: consolidated, budget: budget, projections: projections,
       payments: payments, accounts: accounts,
-      alerts: alerts, loans: schedules.loans, banks: catalog.institutions, custody: custody,
+      alerts: alerts, loans: schedules.loans, cards: schedules.cards ?? [], banks: catalog.institutions, custody: custody,
       parties: parties,
       activity: activity, monthActivity: month,
       received: income.map { Movement.personal($0, kind: "income") },
@@ -61,7 +61,6 @@ final class DashboardModel {
       if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
         let json = ProcessInfo.processInfo.environment["PEPPER_TEST_CATALOG"] ?? "[]"
         let banks = try? JSONDecoder().decode([BankCatalog.Bank].self, from: Data(json.utf8))
-        let accounts = ProcessInfo.processInfo.environment["PEPPER_TEST_ACCOUNTS"] ?? "[]"
         let expenseJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_EXPENSES"] ?? "[]"
         let expenses = (try? JSONDecoder().decode([Movement].self, from: Data(expenseJSON.utf8))) ?? []
         let positionJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_HOME_POSITIONS"] ?? "[]"
@@ -74,8 +73,8 @@ final class DashboardModel {
           consolidated: positions.count > 1 ? DemoRate.consolidated(positions) : nil,
           budget: DemoBudget.current,
           payments: payments,
-          accounts: (try? JSONDecoder().decode([Wallet].self, from: Data(accounts.utf8))) ?? [],
-          alerts: alerts, banks: banks ?? [], custody: [], activity: expenses, monthActivity: expenses, received: [],
+          accounts: DemoProducts.wallets,
+          alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: [], activity: expenses, monthActivity: expenses, received: [],
           expenses: Movement.personal(expenses, kind: "expense"))
         return
       }

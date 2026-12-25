@@ -59,7 +59,7 @@ struct LimitSheet: View {
           }.tint(Color.pepperError)
         })
     ) {
-      ConceptIcon(name: category.category, size: 81, plain: true)
+      ConceptIcon(name: category.category, size: 81)
       LimitAmount(currency: category.currency, amount: $amount)
       Text("Llevas gastado \(category.spent.text(category.currency)) este mes. El límite se repite cada mes hasta que lo cambies.")
         .font(.footnote).foregroundStyle(Color.welcomeCaption).multilineTextAlignment(.center)

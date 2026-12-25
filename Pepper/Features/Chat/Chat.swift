@@ -89,6 +89,11 @@ extension DashboardRepository: PottsAPI {
       {
         return try JSONDecoder().decode(PottsReply.self, from: Data(json.utf8))
       }
+      if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
+        let answer = "Esta es la versión de ejemplo y aquí no estoy conectado. Abre la app con tu cuenta para preguntarme."
+        return try JSONDecoder().decode(
+          PottsReply.self, from: JSONEncoder().encode(["answer": answer]))
+      }
     #endif
     var body = ["message": message]
     body["conversation_id"] = thread?.uuidString.lowercased()

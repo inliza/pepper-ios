@@ -37,7 +37,7 @@ struct PaymentsList: View {
   var body: some View {
     let today = ProductDraft.day(.now)
     ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
+      VStack(alignment: .leading, spacing: 20) {
         if let data = model.data {
           let codes = Set(data.currencies + data.payments.map(\.currency)).sorted()
           let code = codes.contains(currency) ? currency : codes.first ?? currency
@@ -57,8 +57,8 @@ struct PaymentsList: View {
           Button {
             showingRecurring = true
           } label: {
-            Label("Gastos recurrentes", systemImage: "calendar.badge.clock").frame(minHeight: 44)
-          }
+            OptionRow("Gastos recurrentes", symbol: "calendar.badge.clock")
+          }.buttonStyle(.plain)
           if !month.later.isEmpty { paymentList("Más adelante", rows: month.later) }
           if data.monthActivity == nil {
             Text("No se pudo comprobar el historial de pagos del mes.")
@@ -130,40 +130,25 @@ struct PaymentsList: View {
   }
 
   private func paymentList(_ title: String, rows: [Payment]) -> some View {
-    VStack(alignment: .leading, spacing: 9) {
-      SectionTitle(title)
+    CardSection(title: title) {
       if rows.isEmpty {
         Text("Sin pagos este mes").foregroundStyle(Color.welcomeCaption)
       }
       ForEach(rows) { bill in
-        if bill.remaining.value > 0 {
-          Button { selected = bill } label: { paymentRow(bill) }
-            .buttonStyle(.plain).accessibilityIdentifier("commitment-" + bill.id)
-        } else {
-          paymentRow(bill)
-        }
-        if bill.id != rows.last?.id { Divider() }
+        if bill.id != rows.first?.id { BudgetLine() }
+        paymentRow(bill)
       }
     }
   }
 
   private func paymentRow(_ bill: Payment) -> some View {
-    let complete = bill.remaining.value == 0
-    return HStack(spacing: 10) {
-      ConceptIcon(name: bill.description, category: bill.kindOfConcept)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(bill.description)
-        Text((bill.overdue ? "Vencido · " : "") + LocalDay.text(bill.due_date))
-          .font(.footnote).foregroundStyle(bill.overdue ? Color.pepperError : Color.welcomeCaption)
-        if !complete, let paid = bill.paid, paid.value > 0 {
-          Text("Pagaste " + paid.text(bill.currency)).font(.footnote).foregroundStyle(Color.welcomeCaption)
-        }
-      }
-      Spacer(minLength: 5)
-      Text(complete ? "Pagado" : bill.remaining.text(bill.currency))
-        .monospacedDigit()
-        .foregroundStyle(complete ? Color.pepper : Color.ink)
-    }.frame(minHeight: 51).padding(.vertical, 3).contentShape(Rectangle())
+    let paid = bill.remaining.value == 0
+    return PaymentRow(
+      id: bill.id, name: bill.description,
+      amount: (paid ? bill.amount ?? bill.remaining : bill.remaining).text(bill.currency),
+      due: bill.due_date, paid: paid, overdue: bill.overdue, saving: bill.purpose == "savings",
+      note: paid ? nil : bill.paid.flatMap { $0.value > 0 ? "Pagaste " + $0.text(bill.currency) : nil }
+    ) { selected = bill }
   }
 }
 
@@ -282,7 +267,7 @@ private struct CommitmentPaymentSheet: View {
 
   var body: some View {
     PepperSheet(title: bill.description, saving: saving, message: error, menu: options) {
-      ConceptIcon(name: bill.description, category: bill.kindOfConcept, size: 94, plain: true)
+      ConceptIcon(name: bill.description, category: bill.kindOfConcept, size: 94)
       PepperAmount(label: "Monto a pagar", currency: bill.currency, amount: $amount, suggested: true)
       Text("Vence el " + LocalDay.text(bill.due_date, format: "d 'de' MMMM"))
         .font(.subheadline).foregroundStyle(Color.welcomeCaption)

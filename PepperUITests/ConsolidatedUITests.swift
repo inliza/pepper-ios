@@ -16,7 +16,7 @@ final class ConsolidatedUITests: XCTestCase {
     // Without a rate there are two balances and no total.
     XCTAssertFalse(app.buttons["homeAvailableBalance"].exists)
     XCTAssertTrue(app.buttons["homeBalance-DOP"].label.contains("8,000"))
-    XCTAssertTrue(app.buttons["homeBalance-USD"].label.contains("100"))
+    XCTAssertTrue(app.staticTexts["homeBalance-USD"].label.contains("100"))
     capture("Inicio sin tasa", app)
     rate.tap()
     let field = app.textFields["Pesos por unidad"]
@@ -27,13 +27,13 @@ final class ConsolidatedUITests: XCTestCase {
     let shown = preview.waitForExistence(timeout: 5)
     capture("Tasa", app)
     XCTAssertTrue(shown, app.debugDescription)
-    app.buttons["Guardar tasa"].tap()
+    save("Guardar tasa", app)
     let total = app.buttons["homeAvailableBalance"]
     XCTAssertTrue(total.waitForExistence(timeout: 5))
     XCTAssertTrue(total.label.contains("14,050"))
     capture("Inicio con total", app)
     app.buttons["Ocultar saldo"].tap()
-    XCTAssertFalse(app.buttons["homeBalance-USD"].label.contains("100"))
+    XCTAssertFalse(app.staticTexts["homeBalance-USD"].label.contains("100"))
     app.buttons["Mostrar saldo"].tap()
   }
 

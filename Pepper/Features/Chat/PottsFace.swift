@@ -159,7 +159,7 @@ private struct PottsLauncher: ViewModifier {
   }
 }
 
-/// Reports whether the finger scrolls down or up in any screen of a tab. It listens in the window,
+/// Reports whether a list scrolls down or up in any screen of a tab. It listens in the window,
 /// because a recognizer outside a navigation stack does not see the touches its scroll views take.
 private struct ScrollDirection: UIViewRepresentable {
   let changed: (Bool) -> Void
@@ -167,11 +167,14 @@ private struct ScrollDirection: UIViewRepresentable {
   func makeUIView(context: Context) -> Listener { Listener() }
   func updateUIView(_ view: Listener, context: Context) { view.changed = changed }
 
+  /// Follows the list that was touched, not the finger: a quick flick on a busy phone can move the
+  /// list without the finger's path being reported.
   final class Listener: UIView, UIGestureRecognizerDelegate {
     var changed: (Bool) -> Void = { _ in }
     private var last = CGFloat.zero
-    private lazy var pan: UIPanGestureRecognizer = {
-      let pan = UIPanGestureRecognizer(target: self, action: #selector(moved))
+    private var moves: NSKeyValueObservation?
+    private lazy var touches: UIPanGestureRecognizer = {
+      let pan = UIPanGestureRecognizer()
       pan.cancelsTouchesInView = false
       pan.delaysTouchesEnded = false
       pan.delegate = self
@@ -181,19 +184,44 @@ private struct ScrollDirection: UIViewRepresentable {
     /// Only the selected tab is in the window.
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      pan.view?.removeGestureRecognizer(pan)
-      window?.addGestureRecognizer(pan)
+      moves = nil
+      touches.view?.removeGestureRecognizer(touches)
+      window?.addGestureRecognizer(touches)
     }
 
-    @objc private func moved() {
-      let y = pan.translation(in: nil).y
-      if pan.state == .began { last = 0 }
-      let step = y - last
-      // A quick flick on a busy phone may only report its movement when it ends.
-      guard [.began, .changed, .ended].contains(pan.state), abs(step) > 10 else { return }
-      last = y
-      let moved = pan.translation(in: nil)
-      if abs(moved.y) > abs(moved.x) { changed(step < 0) }
+    private func follow(_ list: UIScrollView) {
+      last = Self.position(list)
+      moves = list.observe(\.contentOffset) { [weak self] list, _ in
+        MainActor.assumeIsolated {
+          guard let self, list.isDragging || list.isDecelerating else { return }
+          let now = Self.position(list)
+          guard abs(now - self.last) > 10 else { return }
+          let down = now > self.last
+          self.last = now
+          self.changed(down)
+        }
+      }
+    }
+
+    /// Without the bounce at either end, which moves the other way.
+    private static func position(_ list: UIScrollView) -> CGFloat {
+      let top = -list.adjustedContentInset.top
+      let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+      return min(max(list.contentOffset.y, top), max(top, end))
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
+    ) -> Bool {
+      var view = touch.view
+      while let current = view {
+        if let list = current as? UIScrollView, list.contentSize.height > list.bounds.height {
+          follow(list)
+          break
+        }
+        view = current.superview
+      }
+      return true
     }
 
     func gestureRecognizer(

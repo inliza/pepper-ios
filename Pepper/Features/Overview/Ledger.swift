@@ -38,8 +38,23 @@ extension Movement {
   }
 }
 extension DashboardRepository {
-  // The API returns at most 100 entries, newest first. Overlap the last
-  // timestamp so simultaneous transactions survive the exclusive upper bound.
+  /// How many entries the API returns at most, newest first.
+  static let pageSize = 100
+
+  // Overlap the last timestamp so simultaneous transactions survive the exclusive upper bound.
+  private static func bound(_ last: Movement) -> String? {
+    guard let date = PottsDecision.date(last.occurred_at) else { return nil }
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return "to=" + formatter.string(from: date.addingTimeInterval(0.001))
+  }
+
+  /// The page before a movement. It may repeat entries with the same time.
+  func movements(before last: Movement) async throws -> [Movement] {
+    guard let bound = Self.bound(last) else { throw APIClient.APIError.invalidResponse }
+    return try await read("transactions?" + bound)
+  }
+
   func history(_ filter: String) async throws -> [Movement] {
     var rows = [Movement]()
     var seen = Set<String>()
@@ -49,11 +64,8 @@ extension DashboardRepository {
       let query = [filter, upper].filter { !$0.isEmpty }.joined(separator: "&")
       let page: [Movement] = try await read("transactions?" + query)
       rows.append(contentsOf: page.filter { seen.insert($0.id).inserted })
-      guard page.count == 100, let last = page.last, let date = PottsDecision.date(last.occurred_at)
+      guard page.count == Self.pageSize, let last = page.last, let next = Self.bound(last)
       else { return rows }
-      let formatter = ISO8601DateFormatter()
-      formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-      let next = "to=" + formatter.string(from: date.addingTimeInterval(0.001))
       if next == upper { throw APIClient.APIError.invalidResponse }
       upper = next
     }
@@ -78,19 +90,24 @@ struct LedgerRow: View {
       incoming || item.kind == "income" ? "+" : item.kind == "expense" || account != nil ? "−" : ""
     return sign + value.text(code)
   }
+  /// Inside an account only the other side of the movement says something new.
+  private var subtitle: String {
+    let date = LocalDay.near(item.occurred_at)
+    return account != nil && item.destination_account_id == nil ? date : date + " · " + data.route(item)
+  }
   var body: some View {
     let layout =
       size.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
     layout {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(item.description)
-        Text(LocalDay.text(item.occurred_at) + " · " + data.route(item)).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(item.description).rowName()
+        Text(subtitle).foregroundStyle(.secondary)
           .font(.footnote)
       }
       Spacer(minLength: 0)
       Text(amount).monospacedDigit()
-    }.frame(minHeight: 46).padding(.vertical, 5).accessibilityElement(children: .combine)
+    }.frame(minHeight: 48).accessibilityElement(children: .combine)
   }
 }
 struct AccountActivity: View {
@@ -99,23 +116,45 @@ struct AccountActivity: View {
   let data: Dashboard
   @State private var items: [Movement]?
   @State private var failed = false
+  @State private var whole = false
+  private let first = 15
+
   var body: some View {
-    Section("Movimientos") {
-      if failed {
-        Button("Reintentar carga") { Task { await load() } }
-      } else if let items {
-        if items.isEmpty { Text("Sin movimientos") }
-        ForEach(items) { LedgerRow(item: $0, data: data, account: account) }
+    CardSection(title: "Movimientos") {
+      if let items {
+        if items.isEmpty { Text("Sin movimientos todavía").foregroundStyle(Color.welcomeCaption) }
+        ForEach(whole ? items : Array(items.prefix(first))) { item in
+          if item.id != items.first?.id { BudgetLine() }
+          NavigationLink {
+            MovementReceipt(expense: item, category: nil, data: data)
+          } label: {
+            HStack(spacing: 11) {
+              ConceptIcon(name: item.description, category: item.kind == "income" ? "ingreso" : nil, size: 38)
+              LedgerRow(item: item, data: data, account: account)
+            }.contentShape(Rectangle())
+          }.buttonStyle(.plain)
+        }
+        if !whole && items.count > first {
+          BudgetLine()
+          Button("Ver los \(items.count)") { whole = true }.frame(maxWidth: .infinity, minHeight: 44)
+        }
+      } else if failed {
+        Text("No se pudieron cargar los movimientos.").foregroundStyle(Color.welcomeCaption)
+        Button("Reintentar") { Task { await load() } }.frame(minHeight: 44)
       } else {
-        ProgressView()
+        ProgressView().frame(maxWidth: .infinity)
       }
     }.task(id: model.revision) { await load() }
   }
-  func load() async {
+
+  private func load() async {
     failed = false
     #if DEBUG && targetEnvironment(simulator)
-      if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
-        items = []
+      if DemoProducts.active {
+        items = (data.activity ?? []).filter {
+          ($0.account_id == account.id || $0.destination_account_id == account.id)
+            && $0.currency == account.currency
+        }
         return
       }
     #endif

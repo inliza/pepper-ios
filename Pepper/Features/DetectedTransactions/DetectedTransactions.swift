@@ -38,7 +38,11 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   /// Rejected or cancelled charges, transfers and card payments cannot be recorded from a notice.
   var isUnsupported: Bool { extraction == "unsupported" }
   var hasMatches: Bool { !pending_matches.isEmpty || !possible_duplicates.isEmpty }
-  var title: String { draft.description ?? "Aviso sin concepto" }
+  /// Banks write the shop in capitals, which reads like shouting next to the other names.
+  var title: String {
+    guard let text = draft.description else { return "Aviso sin concepto" }
+    return text == text.uppercased() ? text.localizedCapitalized : text
+  }
 
   var amountText: String? {
     guard let amount = draft.amount, let currency = draft.currency else { return nil }
@@ -47,9 +51,9 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   }
   var accountText: String? {
     guard let account else {
-      return draft.last_four.map { "•• " + $0 } ?? draft.card.map { "Tarjeta •• " + $0 }
+      return draft.last_four.map { "·· " + $0 } ?? draft.card.map { "Tarjeta ·· " + $0 }
     }
-    return account.name + (account.last_four_digits.map { " •• " + $0 } ?? "")
+    return account.name + (account.last_four_digits.map { " ·· " + $0 } ?? "")
   }
   var dateText: String? { draft.occurred_at.map { Self.date($0) } }
 
@@ -62,7 +66,7 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   /// Why the notice cannot be accepted yet. Nil when it is ready.
   func blocker(now: Date = .now) -> String? {
     if draft.transfer == "own" {
-      return "Es dinero entre tus cuentas. Si falta, regístralo como transferencia en Cuentas y descarta el aviso."
+      return "Es dinero entre tus cuentas. Si falta, regístralo como transferencia en Productos y descarta el aviso."
     }
     if isUnsupported {
       return "Este aviso no se puede registrar desde aquí. Revísalo con tu banco y descártalo."

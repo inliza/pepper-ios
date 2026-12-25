@@ -178,27 +178,34 @@ enum ConceptArt: String, CaseIterable {
   }
 }
 
-/// The drawing for a name, or its initial in a circle.
+/// The drawing for a name, or a tile with its initial.
 struct ConceptIcon: View {
   let name: String
   var category: String?
   var size: CGFloat = 44
-  /// Leaves out the tile, for the large drawings on a coloured card.
-  var plain = false
 
   var body: some View {
     let art = ConceptArt.find(name, category: category)
     let initial = art == nil ? ConceptArt.initial(name) : nil
     Group {
       if let initial {
-        Text(initial).font(.system(size: size * 0.42, weight: .semibold))
-          .foregroundStyle(Color.pepper).frame(width: size, height: size)
-          .background(Color.pepperArtTile, in: Circle())
+        LetterTile(text: initial, size: size)
       } else {
         Image((art ?? .moneda).asset).resizable().scaledToFit().frame(width: size, height: size)
-          .background(
-            plain ? Color.clear : Color.pepperArtTile, in: RoundedRectangle(cornerRadius: size * 0.32))
       }
     }.accessibilityHidden(true)
+  }
+}
+
+/// One or two letters where there is no drawing.
+struct LetterTile: View {
+  let text: String
+  var size: CGFloat = 38
+
+  var body: some View {
+    Text(text).font(.system(size: size * 0.35, weight: .semibold)).foregroundStyle(Color.pepper)
+      .frame(width: size, height: size)
+      .background(Color.pepperMintStrong, in: RoundedRectangle(cornerRadius: size * 0.34))
+      .accessibilityHidden(true)
   }
 }

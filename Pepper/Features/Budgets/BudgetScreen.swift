@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum BudgetRoute: Hashable { case group(MonthBudget.Group), payments }
+enum BudgetRoute: Hashable { case group(MonthBudget.Group), payments, forecast }
 
 /// What the budget screens can open.
 enum BudgetSheet: Identifiable {
@@ -18,15 +18,20 @@ enum BudgetSheet: Identifiable {
 
 struct BudgetScreen: View {
   let model: DashboardModel
-  let jump: (PepperTab) -> Void
+  let jump: (PepperPlace) -> Void
   /// Opens Pepper with a phrase ready to send.
   let ask: (String) -> Void
   @State private var sheet: BudgetSheet?
+  @State private var choosing = false
   @State private var undo = TransactionUndo()
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
+      VStack(alignment: .leading, spacing: 20) {
+        ScreenHeader(title: "Presupuesto") {
+          Button { choosing = true } label: { HeaderIcon("plus") }
+            .accessibilityLabel("Agregar al presupuesto").disabled(model.data == nil)
+        }
         if let budget = model.data?.budget {
           BudgetSummary(budget: budget, jump: jump, open: { sheet = $0 })
           ForEach(MonthBudget.Group.allCases) { group in
@@ -43,46 +48,27 @@ struct BudgetScreen: View {
         if let error = model.error { Text(error).foregroundStyle(Color.pepperError) }
         if model.data != nil {
           NavigationLink(value: BudgetRoute.payments) {
-            HStack {
-              Label("Todos los pagos", systemImage: "calendar")
-              Spacer()
-              Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
-            }.frame(minHeight: 44).contentShape(Rectangle())
-          }.buttonStyle(.plain).padding(.horizontal, 16)
+            OptionRow("Todos los pagos", symbol: "calendar")
+          }.buttonStyle(.plain)
+          NavigationLink(value: BudgetRoute.forecast) {
+            OptionRow("Evolución", symbol: "chart.line.uptrend.xyaxis")
+          }.buttonStyle(.plain).padding(.top, -12)
         }
-      }.padding(.horizontal, 20).padding(.vertical, 12)
+      }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 22)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .navigationTitle("Presupuesto")
+    .ownHeader("Presupuesto")
     .refreshable { await model.reload() }
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        Menu {
-          Button { sheet = .newLimit } label: {
-            Label("Categoría", systemImage: "tag")
-            Text("Con su límite del mes")
-          }
-          Button { sheet = .expense } label: {
-            Label("Gasto fijo", systemImage: "repeat")
-            Text("Se repite cada mes")
-          }
-          Button { sheet = .loan } label: {
-            Label("Préstamo", systemImage: "building.columns")
-            Text("Con su cuota")
-          }
-          Button { sheet = .saving } label: {
-            Label("Ahorro", systemImage: "banknote")
-            Text("Lo que apartas cada mes")
-          }
-          Button { ask("¿Cuánto puedo gastar?") } label: {
-            Label("Preguntarle a Pepper", systemImage: "bubble")
-          }
-        } label: {
-          Image(systemName: "plus")
-        }.accessibilityLabel("Agregar al presupuesto").disabled(model.data == nil)
-      }
-    }
-    .budgetSheets($sheet, model: model, undo: undo)
+    .addSheet(
+      "Agregar al presupuesto", isPresented: $choosing,
+      options: [
+        AddOption(choice: BudgetSheet.newLimit, title: "Categoría", detail: "Con su límite del mes", symbol: "tag"),
+        AddOption(choice: .expense, title: "Gasto fijo", detail: "Se repite cada mes", symbol: "repeat"),
+        AddOption(choice: .saving, title: "Ahorro", detail: "Lo que apartas cada mes", symbol: "banknote"),
+        AddOption(choice: .loan, title: "Préstamo", detail: "Con su cuota", symbol: "doc.text"),
+      ], phrase: "Pon un límite de RD$5,000 a Salidas", ask: ask, choose: { sheet = $0 }
+    )
+    .budgetSheets($sheet, model: model, undo: undo, choosing: choosing)
   }
 }
 
@@ -96,12 +82,12 @@ struct BudgetGroupScreen: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
+      VStack(alignment: .leading, spacing: 20) {
         if let budget = model.data?.budget {
           BudgetGroupSection(
             group: group, budget: budget, model: model, detail: true, open: { sheet = $0 })
           VStack(alignment: .leading, spacing: 7) {
-            SectionTitle("Opciones").padding(.horizontal, 16)
+            SectionHeader(title: "Opciones")
             VStack(spacing: 8) { options(budget) }
           }
         }
@@ -140,7 +126,7 @@ struct BudgetGroupScreen: View {
       NavigationLink {
         GoalsView(repository: model.repository)
       } label: {
-        optionLabel("Ver metas", "Las de tus escenarios", "flag")
+        OptionRow("Ver metas", detail: "Las de tus escenarios", symbol: "flag")
       }.buttonStyle(.plain)
       pepper("¿Cuánto puedo gastar?")
     }
@@ -149,46 +135,21 @@ struct BudgetGroupScreen: View {
   private func option(
     _ title: String, _ detail: String, _ symbol: String, action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) { optionLabel(title, detail, symbol) }.buttonStyle(.plain)
+    Button(action: action) { OptionRow(title, detail: detail, symbol: symbol) }.buttonStyle(.plain)
   }
 
   private func pepper(_ phrase: String) -> some View {
     Button { ask(phrase) } label: {
-      row(phrase: "Pedírselo a Pepper", detail: "«" + phrase + "»") {
-        Image("pepper-asistente").resizable().scaledToFit().padding(3)
-      }
+      OptionRow(pepper: "Pedírselo a Pepper", detail: "«" + phrase + "»")
     }.buttonStyle(.plain)
-  }
-
-  private func optionLabel(_ title: String, _ detail: String, _ symbol: String) -> some View {
-    row(phrase: title, detail: detail) {
-      Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Color.pepper)
-    }
-  }
-
-  private func row<Icon: View>(
-    phrase: String, detail: String, @ViewBuilder icon: () -> Icon
-  ) -> some View {
-    HStack(spacing: 11) {
-      icon().frame(width: 38, height: 38)
-        .background(Color.pepperMintStrong, in: RoundedRectangle(cornerRadius: 13))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(phrase)
-        Text(detail).font(.footnote).foregroundStyle(Color.welcomeCaption)
-      }
-      Spacer(minLength: 4)
-      Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
-        .accessibilityHidden(true)
-    }.frame(minHeight: 48).multilineTextAlignment(.leading).pepperCard().contentShape(Rectangle())
   }
 }
 
 private extension View {
   func budgetSheets(
-    _ sheet: Binding<BudgetSheet?>, model: DashboardModel, undo: TransactionUndo
+    _ sheet: Binding<BudgetSheet?>, model: DashboardModel, undo: TransactionUndo, choosing: Bool = false
   ) -> some View {
-    modifier(BudgetSheets(sheet: sheet, model: model, undo: undo))
+    modifier(BudgetSheets(sheet: sheet, model: model, undo: undo, choosing: choosing))
   }
 }
 
@@ -196,6 +157,7 @@ private struct BudgetSheets: ViewModifier {
   @Binding var sheet: BudgetSheet?
   let model: DashboardModel
   let undo: TransactionUndo
+  let choosing: Bool
 
   func body(content: Content) -> some View {
     content
@@ -204,7 +166,7 @@ private struct BudgetSheets: ViewModifier {
           Task { if await undo.undo(using: model.repository) { await model.reload() } }
         }.padding(.horizontal, 20)
       }
-      .hidePotts(sheet != nil)
+      .hidePotts(choosing || sheet != nil)
       .sheet(item: $sheet) { item in
         switch item {
         case .limit(let category): LimitSheet(category: category, model: model)
@@ -230,7 +192,7 @@ private struct BudgetSheets: ViewModifier {
 
 private struct BudgetSummary: View {
   let budget: MonthBudget
-  let jump: (PepperTab) -> Void
+  let jump: (PepperPlace) -> Void
   let open: (BudgetSheet) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -244,12 +206,12 @@ private struct BudgetSummary: View {
       AdaptiveRow {
         Text("Entra en " + LocalDay.text(budget.month + "-01", format: "MMMM").lowercased())
       } value: {
-        Text(estimate(budget.income)).monospacedDigit()
+        Text((budget.income_estimated == true ? "≈\u{00A0}" : "") + budget.income.text("DOP")).monospacedDigit()
       }
       split(max(0, left?.value ?? 0))
       LazyVGrid(
         columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading,
-        spacing: 4
+        spacing: 7
       ) {
         ForEach(parts, id: \.group) { part in
           HStack(spacing: 6) {
@@ -264,11 +226,17 @@ private struct BudgetSummary: View {
             : "Te pasaste del ingreso")
         } value: {
           if left.value == 0 {
-            Image(systemName: "checkmark").foregroundStyle(Color.pepper).accessibilityHidden(true)
+            Image(systemName: "checkmark").accessibilityHidden(true)
           } else {
             Text(estimate(Amount(value: abs(left.value)))).monospacedDigit()
           }
         }.foregroundStyle(left.value < 0 ? Color.pepperError : Color.ink).accessibilityIdentifier("budgetUnassigned")
+        if left.value > 0 {
+          HStack(spacing: 8) {
+            assign("Apartarlo", .saving)
+            assign("A una categoría", .newLimit)
+          }
+        }
       } else {
         Text("Popps no sabe cuánto cobras este mes. Con eso te dice cuánto te queda por asignar.")
           .font(.footnote).foregroundStyle(Color.welcomeCaption)
@@ -283,6 +251,13 @@ private struct BudgetSummary: View {
         }
       }
     }.pepperCard()
+  }
+
+  private func assign(_ title: String, _ sheet: BudgetSheet) -> some View {
+    Button { open(sheet) } label: {
+      Text(title).font(.subheadline).foregroundStyle(Color.pepper).padding(.horizontal, 16)
+        .frame(minHeight: 44).background(Color.pepperMintStrong, in: Capsule())
+    }.buttonStyle(.plain)
   }
 
   private func estimate(_ amount: Amount) -> String {
@@ -350,7 +325,7 @@ private struct BudgetGroupSection: View {
         .buttonStyle(.plain).padding(.horizontal, 16)
         .accessibilityIdentifier("budgetGroup-" + group.rawValue)
       }
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 8) {
         if group == .daily { daily } else { payments }
       }.pepperCard(group == .daily ? .pepperChartSurface : group == .savings ? .pepperSand : .pepperSoft)
     }
@@ -361,18 +336,19 @@ private struct BudgetGroupSection: View {
     let left = total.amount.value - total.paid.value
     let text =
       group == .daily
-      ? (budget.limited.isEmpty ? "" : left < 0 ? "Te pasaste " + money(-left) : "Quedan " + money(left))
+      ? (budget.limited.isEmpty ? "" : left < 0 ? "Te pasaste " + money(-left) : money(left))
       : total.amount.value == 0 ? "" : money(total.paid.value) + " de " + total.amount.text("DOP")
     return AdaptiveRow {
       SectionTitle(detail ? (group == .daily ? "Este mes" : group == .savings ? "Apartado este mes" : "Pagado este mes") : group.title)
     } value: {
       Text(text).font(.subheadline).monospacedDigit()
+        .accessibilityLabel(group == .daily && left >= 0 && !text.isEmpty ? "Quedan " + text : text)
         .foregroundStyle(group == .daily && left < 0 ? Color.pepperError : Color.welcomeCaption)
     }
   }
 
   private func money(_ value: Decimal) -> String {
-    (budget.estimated ? "≈\u{00A0}" : "") + Amount(value: value).text("DOP")
+    (budget.converts(group) ? "≈\u{00A0}" : "") + Amount(value: value).text("DOP")
   }
 
   @ViewBuilder private var daily: some View {
@@ -394,7 +370,7 @@ private struct BudgetGroupSection: View {
         fraction: MonthBudget.fraction(budget.groups.daily.paid.value, of: budget.groups.daily.amount.value),
         over: budget.groups.daily.paid.value > budget.groups.daily.amount.value)
       ForEach(limited) { category in
-        if category.id != limited.first?.id { BudgetLine() }
+        BudgetLine()
         Button { open(.limit(category)) } label: { row(category) }
           .buttonStyle(.plain).disabled(category.category_id == nil)
           .accessibilityIdentifier("budgetCategory-" + category.id)
@@ -423,7 +399,7 @@ private struct BudgetGroupSection: View {
   }
 
   private func row(_ category: MonthBudget.Category) -> some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 0) {
       BudgetRow(
         name: category.category,
         detail: category.spent.text(category.currency) + " de " + (category.limit?.text(category.currency) ?? "—"),
@@ -444,7 +420,7 @@ private struct BudgetGroupSection: View {
     ForEach(rows) { item in
       if item.id != rows.first?.id { BudgetLine() }
       PaymentRow(
-        id: item.id, name: item.description, category: item.category ?? group.concept,
+        id: item.id, name: item.description,
         amount: (item.remaining.value == 0 ? item.amount : item.remaining).text(item.currency),
         due: item.due_date, paid: item.remaining.value == 0, overdue: item.overdue,
         saving: group == .savings
@@ -464,13 +440,6 @@ private struct BudgetGroupSection: View {
   }
 }
 
-private extension MonthBudget.Group {
-  /// What to draw when the name of a payment says nothing.
-  var concept: String? {
-    self == .debts ? "préstamo" : self == .savings ? "ahorro" : nil
-  }
-}
-
 struct BudgetLine: View {
   var body: some View { Rectangle().fill(Color.pepperLine).frame(height: 1) }
 }
@@ -486,7 +455,7 @@ private struct BudgetRow: View {
     layout {
       ConceptIcon(name: name, size: 38)
       VStack(alignment: .leading, spacing: 2) {
-        Text(name)
+        Text(name).rowName()
         Text(detail).font(.footnote).foregroundStyle(Color.welcomeCaption).monospacedDigit()
       }
       Spacer(minLength: 4)
@@ -498,10 +467,10 @@ private struct BudgetRow: View {
 /// A payment with a circle that is filled once it is paid.
 struct PaymentRow: View {
   let id, name: String
-  var category: String?
   let amount, due: String
   let paid, overdue: Bool
   var saving = false
+  var note: String?
   let open: () -> Void
   @Environment(\.dynamicTypeSize) private var size
 
@@ -510,14 +479,18 @@ struct PaymentRow: View {
       let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
         : AnyLayout(HStackLayout(spacing: 11))
       layout {
-        HStack(spacing: 11) {
-          Image(systemName: paid ? "checkmark.circle.fill" : "circle")
-            .font(.title2.weight(.light)).foregroundStyle(paid ? Color.pepper : Color.welcomeCaption)
-            .contentTransition(.symbolEffect(.replace))
-          ConceptIcon(name: name, category: category, size: 38).opacity(paid ? 0.6 : 1)
-        }
+        ZStack {
+          if paid {
+            Circle().fill(Color.pepperGreen)
+            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+              .foregroundStyle(.white)
+          } else {
+            Circle().strokeBorder(Color.welcomeCaption, lineWidth: 2)
+          }
+        }.frame(width: 27, height: 27)
         VStack(alignment: .leading, spacing: 2) {
-          Text(name)
+          Text(name).rowName()
+          if let note { Text(note).font(.footnote).foregroundStyle(Color.welcomeCaption) }
           Text(detail).font(.footnote).foregroundStyle(overdue && !paid ? Color.pepperError : Color.welcomeCaption)
         }
         Spacer(minLength: 4)
@@ -552,13 +525,12 @@ private struct BudgetGoal: View {
         NavigationLink {
           HomeGoalDetail(goal: goal, repository: model.repository)
         } label: {
-          VStack(alignment: .leading, spacing: 7) {
+          VStack(alignment: .leading, spacing: 0) {
             BudgetRow(
-              name: goal.name, detail: "Meta para el " + LocalDay.text(goal.deadline, format: "d MMM yyyy").lowercased(),
-              amount: goal.saved.text(goal.currency))
+              name: goal.name,
+              detail: goal.saved.text(goal.currency) + " de " + goal.amount.text(goal.currency),
+              amount: LocalDay.text(goal.deadline, format: "MMM yyyy").lowercased())
             BudgetBar(fraction: goal.fraction, color: .pepperGold, track: .pepperSandStrong)
-            Text("de " + goal.amount.text(goal.currency)).font(.footnote)
-              .foregroundStyle(Color.welcomeCaption)
           }
         }.buttonStyle(.plain).accessibilityIdentifier("budgetGoal")
       }

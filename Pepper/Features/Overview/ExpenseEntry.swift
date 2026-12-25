@@ -81,7 +81,7 @@ struct ExpenseEntrySheet: View {
   var body: some View {
     if sources.isEmpty {
       PepperSheet(title: "Registrar gasto") {
-        Text("Primero agrega una cuenta, efectivo o tarjeta desde Cuentas.").padding()
+        Text("Primero agrega una cuenta, efectivo o tarjeta desde Productos.").padding()
       }
     } else {
       form

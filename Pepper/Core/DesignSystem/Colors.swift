@@ -26,8 +26,7 @@ extension Color {
     static let budgetDebts = adaptive(0x10A878, 0x10A878)
     static let budgetDaily = adaptive(0x8CCDB2, 0x8CCDB2)
     static let pepperLine = adaptive(0xDFEAE5, 0x30403A)
-    /// Behind the drawings, light enough in dark mode for their dark green strokes.
-    static let pepperArtTile = adaptive(0xCDEFE0, 0x3D5049)
+    static let menuSurface = adaptive(0xFFFFFF, 0x222E2A)
     static let ink = adaptive(0x10261E, 0xF3F8F6)
     static let welcomeBackground = adaptive(0xE6FAF2, 0x121917)
     static let welcomeCaption = adaptive(0x4E665D, 0xABBBB5)
