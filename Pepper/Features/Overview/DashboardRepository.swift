@@ -74,7 +74,7 @@ final class DashboardModel {
           budget: DemoBudget.current,
           payments: payments,
           accounts: DemoProducts.wallets,
-          alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: [], activity: expenses, monthActivity: expenses, received: [],
+          alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: DemoProducts.custody, activity: expenses, monthActivity: expenses, received: [],
           expenses: Movement.personal(expenses, kind: "expense"))
         return
       }

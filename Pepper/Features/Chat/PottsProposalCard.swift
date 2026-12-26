@@ -131,6 +131,7 @@ struct PottsProposalCard: View {
   }
   static let questions = [
     "reconcile_balance": "¿Actualizamos este saldo?", "reconcile_card": "¿Actualizamos esta deuda?",
+    "hold_funds": "¿Separamos este dinero?",
     "create_commitment": "¿Programamos este pago?",
     "recurring_expense": "¿Programamos este gasto?",
   ]

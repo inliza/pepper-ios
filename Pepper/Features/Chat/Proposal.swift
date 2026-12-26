@@ -139,7 +139,9 @@ extension PottsDecision {
       return receipt
     }
     let fallback = PottsReceipt(message: message("Los cambios están guardados."))
-    guard let r = result, let id = r.str("id") else { return fallback }
+    // Setting money aside changes an account and has no id of its own.
+    let changed = operation == "hold_funds" ? args?.str("account_id") : nil
+    guard let r = result, let id = r.str("id") ?? changed else { return fallback }
     let detail: PottsKind
     let title: String
     let value: Decimal
@@ -188,6 +190,16 @@ extension PottsDecision {
         bank
         ?? data?.accounts.first(where: { $0.id == r.str("account_id") && $0.currency == code })?
         .institution_id
+    case "hold_funds":
+      guard let code = args?.str("currency"), let v = r.number("amount") else { return fallback }
+      let wallet = data?.accounts.first(where: { $0.id == id && $0.currency == code })
+      title = references?["party_id"] ?? args?.str("party_name") ?? "Dinero de otros"
+      bank = wallet?.institution_id
+      detail = PottsKind(
+        "No es tuyo", "", "", "Ese dinero no cuenta como tuyo.", "Ver cuenta")
+      value = v
+      currency = code
+      route = .account(id, code)
     case "reconcile_balance", "reconcile_card":
       guard let account = args?.str("account_id"), let code = args?.str("currency"),
         let v = r.number(operation == "reconcile_card" ? "actual_debt" : "actual_balance")
@@ -271,7 +283,7 @@ extension PottsDecision {
       : operation == "create_account" ? PottsKind.accounts[kind] : nil
   }
   static let other: Set<String> = Set(
-    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_transaction edit_recurring_income edit_recurring_expense"
+    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation hold_funds apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_transaction edit_recurring_income edit_recurring_expense"
       .split(separator: " ").map(String.init))
   var currency: String { args?.firstBalance.str("currency") ?? "" }
   func rows(data: Dashboard?) -> [PottsRow] {
@@ -290,6 +302,28 @@ extension PottsDecision {
       return [PottsRow("target_id", "Movimiento", references?["target_id"] ?? "Movimiento")]
         + [("merchant", "Comercio", "Sin comercio"), ("description", "Concepto", "Sin concepto")]
         .filter { a[$0.0] != nil }.map { PottsRow($0.0, $0.1, a.str($0.0) ?? $0.2) }
+    }
+    if operation == "hold_funds" {
+      let who = references?["party_id"] ?? a.str("party_name") ?? "otra persona"
+      func money(_ key: String, _ label: String) -> PottsRow? {
+        a.number(key).map { PottsRow(key, label, Amount(value: $0).text(currency)) }
+      }
+      let others = (a.number("third_party_funds") ?? 0) - (a.number("amount") ?? 0)
+      let raised = a.number("difference") != 0
+      return [
+        money("amount", "De " + who),
+        PottsRow(
+          "account_id", "Cuenta",
+          references?["account_id"]
+            ?? data?.accounts.first { $0.id == a.str("account_id") }?.name ?? "Cuenta"),
+        raised ? money("previous_balance", "Saldo en Popps") : nil,
+        raised ? money("actual_balance", "Saldo nuevo") : nil,
+        others > 0
+          ? PottsRow("others", "De otras personas", Amount(value: others).text(currency)) : nil,
+        a.number("pending_classification") == 0
+          ? nil : money("pending_classification", "Por identificar"),
+        money("personal_after", "Tuyo en esa cuenta"),
+      ].compactMap { $0 }
     }
     let account = operation == "create_account"
     let movement = operation == "transaction"

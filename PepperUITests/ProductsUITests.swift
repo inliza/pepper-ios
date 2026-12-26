@@ -73,6 +73,38 @@ final class ProductsUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["productsTotal"].label.contains("5,000"))
   }
 
+  @MainActor func testMoneyOfOthers() {
+    let app = launch([
+      "PEPPER_TEST_CUSTODY": """
+        [{"party_id":"p1","party_name":"Consultorio","account_id":"daily","account_name":"Diaria","currency":"DOP","kind":"third_party","amount":"12000"}]
+        """
+    ])
+    app.menu.buttons["Productos"].firstMatch.tap()
+    let cash = app.buttons["product-cashDOP"]
+    XCTAssertTrue(cash.waitForExistence(timeout: 5))
+    app.buttons["product-dailyDOP"].tap()
+    waitFor("productDetail", "12,000", app)
+    shot("Cuenta con dinero de otros", app)
+    open("Dinero de otros", app)
+    waitFor("heldOwn", "18,000", app)
+    shot("Dinero de otros", app)
+    let original = XCUIDevice.shared.appearance
+    defer { XCUIDevice.shared.appearance = original }
+    XCUIDevice.shared.appearance = .dark
+    shot("Dinero de otros en oscuro", app)
+    write("50000", in: "Saldo total", app)
+    waitFor("heldOwn", "38,000", app)
+    let all = app.switches["Es todo el saldo"].firstMatch
+    all.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    waitFor("heldOwn", "0", app)
+    shot("Todo el saldo es de otros", app)
+    save("Guardar", app)
+    XCTAssertTrue(app.staticTexts["Dinero de otros actualizado."].waitForExistence(timeout: 5))
+    waitFor("productAmount", "RD$0", app)
+    waitFor("productDetail", "50,000", app)
+    shot("Cuenta separada", app)
+  }
+
   @MainActor func testCardOptions() {
     let app = launch()
     app.menu.buttons["Productos"].firstMatch.tap()

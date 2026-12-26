@@ -57,7 +57,7 @@ struct BalanceCorrection {
     guard let difference, let current = Self.current(account) else { return nil }
     return reserved > 0 && current + difference < reserved
       ? "No alcanza para los " + Amount(value: reserved).text(account.currency)
-        + " que guardas de otros en esta cuenta." : nil
+        + " que guardas de otros en esta cuenta. Cámbialo en Dinero de otros." : nil
   }
   var arguments: [String: String]? {
     guard let difference, difference != 0, problem == nil, let value = ProductDraft.decimal(amount)
@@ -105,10 +105,15 @@ extension DashboardRepository {
     #if DEBUG && targetEnvironment(simulator)
       if await DemoProducts.correct(correction) { return }
     #endif
+    try await run(correction.operation, args)
+  }
+
+  /// Prepares and confirms an operation whose result the user already saw in the sheet.
+  func run(_ operation: String, _ args: [String: String]) async throws {
     let token = try await PepperSession.shared.bearer()
     let data = try await api.financeData(
       "agent/operations", bearer: token,
-      payload: JSONEncoder().encode(OperationRequest(operation: correction.operation, args: args)),
+      payload: JSONEncoder().encode(OperationRequest(operation: operation, args: args)),
       method: "POST")
     let proposal = try JSONDecoder().decode(PottsDecision.self, from: data).proposal_id
     guard try await decide(proposal, confirm: true).state == "completed" else {
@@ -162,6 +167,8 @@ struct ProductEditSheet<Fields: View>: View {
   let save: () async throws -> Void
   let saved: () -> Void
   let model: DashboardModel
+  /// Opens whole when half the screen would hide a figure.
+  var tall = false
   @ViewBuilder let fields: () -> Fields
   @State private var saving = false
   @State private var error: String?
@@ -171,7 +178,7 @@ struct ProductEditSheet<Fields: View>: View {
     PepperSheet(
       title: title, action: action, saving: saving, disabled: !valid, message: error,
       submit: { Task { await submit() } }, content: fields)
-      .presentationDetents([.medium, .large])
+      .presentationDetents(tall ? [.large] : [.medium, .large])
   }
 
   private func submit() async {
@@ -425,6 +432,27 @@ struct CardPaymentSheet: View {
     private static var cards: [CardDates] = decode(read("PEPPER_TEST_CARDS")) ?? []
     static var wallets: [Wallet] { decode(rows) ?? [] }
     static var dates: [CardDates] { cards }
+    private static var held = read("PEPPER_TEST_CUSTODY") as? [[String: Any]] ?? []
+    static var custody: [CustodyRow] { decode(held) ?? [] }
+    static func hold(_ money: HeldMoney) -> Bool {
+      guard active, let total = money.total, let theirs = money.theirs, let own = money.own else {
+        return false
+      }
+      let account = money.account
+      let id = money.owner?.id ?? money.name
+      held.removeAll {
+        $0["party_id"] as? String == id && $0["account_id"] as? String == account.id
+      }
+      held.append([
+        "party_id": id, "party_name": money.owner?.name ?? money.name, "account_id": account.id,
+        "account_name": account.name, "currency": account.currency, "kind": "third_party",
+        "amount": NSDecimalNumber(decimal: theirs).stringValue,
+      ])
+      return change(account.id, currency: account.currency) { row in
+        row["balance"] = NSDecimalNumber(decimal: total).stringValue
+        row["personal_balance"] = NSDecimalNumber(decimal: own).stringValue
+      }
+    }
     static var loans: [LoanBody] { decode(read("PEPPER_TEST_LOANS")) ?? [] }
 
     private static func read(_ key: String) -> Any {

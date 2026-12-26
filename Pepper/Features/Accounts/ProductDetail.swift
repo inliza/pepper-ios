@@ -3,7 +3,7 @@ import SwiftUI
 /// One product: its figure, what can be done with it and its movements.
 struct ProductDetail: View {
   private enum Action: Identifiable {
-    case pay, bill(Payment), correct, limit, dates, transfer, rename, institution, instalments
+    case pay, bill(Payment), correct, held, limit, dates, transfer, rename, institution, instalments
     var id: String {
       if case .bill(let bill) = self { return "bill-" + bill.id }
       return String(describing: self)
@@ -54,6 +54,7 @@ struct ProductDetail: View {
     case .pay: CardPaymentSheet(model: model, card: account, saved: saved)
     case .bill(let bill): PaymentSheet(bill: bill, model: model, undo: notice)
     case .correct: CorrectionSheet(model: model, account: account, saved: saved)
+    case .held: HeldMoneySheet(model: model, account: account, saved: saved)
     case .limit: CardLimitSheet(model: model, card: account, saved: saved)
     case .dates:
       CardDatesSheet(
@@ -139,6 +140,15 @@ struct ProductDetail: View {
           account.kind == "cash" ? "Si no coincide con lo que tienes" : "Si no coincide con tu banco",
           "equal"
         ) { action = .correct }
+        // Without this list a change could forget what someone already has.
+        if data.custody != nil {
+          option(
+            "Dinero de otros",
+            account.held > 0
+              ? Amount(value: account.held).text(account.currency) + " no son tuyos"
+              : "Si una parte no es tuya", "person"
+          ) { action = .held }
+        }
       }
       if TransferDraft.accounts(data.accounts).count > 1 {
         option("Transferir", "A otra de tus cuentas", "arrow.left.arrow.right") { action = .transfer }

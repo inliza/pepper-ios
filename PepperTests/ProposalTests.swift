@@ -115,6 +115,20 @@ final class ProposalTests: XCTestCase {
       XCTAssertNil(p.receipt(name: "Edwin", data: nil)?.button)
     }
   }
+  func testMoneyOfOthersShowsBothChanges() throws {
+    let p = try decodeProposal(
+      "hold_funds", #"{"amount":"50000.00","actual_balance":"50000.00"}"#,
+      args:
+        #"{"account_id":"a","currency":"DOP","party_name":"Clínica","amount":"50000.00","previous_balance":"100.00","actual_balance":"50000.00","difference":"49900.00","third_party_funds":"50000.00","pending_classification":"0.00","personal_after":"0.00"}"#)
+    XCTAssertEqual(
+      p.rows(data: nil).map(\.id),
+      ["amount", "account_id", "previous_balance", "actual_balance", "personal_after"])
+    XCTAssertEqual(p.rows(data: nil).first?.label, "De Clínica")
+    let receipt = p.receipt(name: "", data: nil)
+    XCTAssertEqual(receipt?.title, "Clínica")
+    XCTAssertEqual(receipt?.amount, "RD$50,000")
+    XCTAssertEqual(receipt?.destination, .account("a", "DOP"))
+  }
   func testPhrasesAndFields() throws {
     let day = try XCTUnwrap(PottsDecision.date("2020-12-20T12:00:00-04:00"))
     for (field, value, phrase) in [
