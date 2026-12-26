@@ -51,13 +51,37 @@ final class DashboardModel {
   private var needsReload = false
   private var waiters = [CheckedContinuation<Void, Never>]()
   var revision = 0
+  /// The expense being written by hand. Replaced each time its sheet opens.
+  var expenseForm = ExpenseForm()
   var loading = false
   var error: String?
   var currency = "DOP"
   init(repository: DashboardRepository) { self.repository = repository }
 
-  func reload() async {
+  /// Reads the data without showing it yet, or nil when it cannot be read.
+  func peek() async -> Dashboard? {
     #if DEBUG && targetEnvironment(simulator)
+      if let demo = await demo() { return demo }
+    #endif
+    return try? await repository.dashboard()
+  }
+
+  /// Shows what `peek` read.
+  func show(_ next: Dashboard) {
+    apply(next)
+    // What is being read may be older than this.
+    if loading { needsReload = true }
+  }
+
+  private func apply(_ next: Dashboard) {
+    if !next.currencies.contains(currency) { currency = next.currencies.first ?? "DOP" }
+    data = next
+    revision += 1
+    error = nil
+  }
+
+  #if DEBUG && targetEnvironment(simulator)
+    private func demo() async -> Dashboard? {
       if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
         let json = ProcessInfo.processInfo.environment["PEPPER_TEST_CATALOG"] ?? "[]"
         let banks = try? JSONDecoder().decode([BankCatalog.Bank].self, from: Data(json.utf8))
@@ -68,7 +92,7 @@ final class DashboardModel {
         let paymentsJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_PAYMENTS"] ?? "[]"
         let payments = (try? JSONDecoder().decode([Payment].self, from: Data(paymentsJSON.utf8))) ?? []
         let alerts = await DemoInbox.shared.alerts("pending")
-        data = Dashboard(
+        return Dashboard(
           positions: positions,
           consolidated: positions.count > 1 ? DemoRate.consolidated(positions) : nil,
           budget: DemoBudget.current,
@@ -76,6 +100,15 @@ final class DashboardModel {
           accounts: DemoProducts.wallets,
           alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: DemoProducts.custody, activity: expenses, monthActivity: expenses, received: [],
           expenses: Movement.personal(expenses, kind: "expense"))
+      }
+      return nil
+    }
+  #endif
+
+  func reload() async {
+    #if DEBUG && targetEnvironment(simulator)
+      if let demo = await demo() {
+        data = demo
         return
       }
     #endif
@@ -97,11 +130,7 @@ final class DashboardModel {
       }
     }
     do {
-      let next = try await repository.dashboard()
-      if !next.currencies.contains(currency) { currency = next.currencies.first ?? "DOP" }
-      data = next
-      revision += 1
-      error = nil
+      apply(try await repository.dashboard())
     } catch APIClient.APIError.unauthorized {
       data = nil
       error = "Tu sesión venció. Cierra sesión y vuelve a entrar."

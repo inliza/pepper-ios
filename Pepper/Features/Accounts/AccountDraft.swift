@@ -43,9 +43,16 @@ enum ProductKind: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct AccountBody: Encodable, Sendable {
-  let name, kind, currency, opening_balance: String
+  let name, kind: String
+  let currency, opening_balance: String?
   let institution_id, last_four_digits, credit_limit: String?
   let closing_day, payment_day: Int?
+  /// In place of the single currency.
+  var balances: [Balance]? = nil
+
+  struct Balance: Encodable, Equatable, Sendable {
+    let currency, opening_balance, credit_limit: String
+  }
 }
 
 struct LoanBody: Codable, Sendable {
@@ -62,6 +69,8 @@ struct ProductDraft {
   let kind: ProductKind
   var name = "", amount = "", currency = "DOP", institution = "", digits = "", limit = ""
   var closing: Int?, payment: Int?
+  /// A card that also has dollars, with its own debt and limit.
+  var dollars = false, dollarDebt = "", dollarLimit = ""
   var principal = "", rate = "", installment = ""
   var next: Date?, last: Date?
   static let zone = TimeZone(identifier: "America/Santo_Domingo")!
@@ -100,14 +109,26 @@ struct ProductDraft {
     {
       return nil
     }
+    func opening(_ value: String) -> String {
+      kind.debt && Self.decimal(value, positive: true) != nil ? "-" + value : value
+    }
+    var balances: [AccountBody.Balance]?
+    if card && dollars {
+      guard let credit, let other = Self.decimal(dollarLimit, positive: true),
+        let debt = dollarDebt.isEmpty ? "0" : Self.decimal(dollarDebt)
+      else { return nil }
+      balances = [
+        .init(currency: "DOP", opening_balance: opening(value), credit_limit: credit),
+        .init(currency: "USD", opening_balance: opening(debt), credit_limit: other),
+      ]
+    }
     return AccountBody(
-      name: trimmed, kind: kind.rawValue, currency: currency,
-      opening_balance: kind.debt && Self.decimal(value, positive: true) != nil
-        ? "-" + value : value,
+      name: trimmed, kind: kind.rawValue, currency: balances == nil ? currency : nil,
+      opening_balance: balances == nil ? opening(value) : nil,
       institution_id: kind == .cash || institution.isEmpty ? nil : institution,
       last_four_digits: kind.usesDigits && !digits.isEmpty ? digits : nil,
-      credit_limit: card ? credit : nil, closing_day: card ? closing : nil,
-      payment_day: card ? payment : nil)
+      credit_limit: card && balances == nil ? credit : nil, closing_day: card ? closing : nil,
+      payment_day: card ? payment : nil, balances: balances)
   }
 
   func schedule(for id: String) -> LoanBody? {

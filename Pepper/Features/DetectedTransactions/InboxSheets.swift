@@ -3,17 +3,22 @@ import SwiftUI
 struct AlertReviewSheet: View {
   let alert: BankAlert
   let model: InboxModel
-  let finished: () -> Void
+  let dashboard: DashboardModel
+  /// With the data after recording it, when it was already read.
+  let finished: (Dashboard?) -> Void
   @State private var confirmDistinct = false
   @State private var chosen: String?
+  @State private var move: MoneyMove?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   /// `link` is what was already chosen while completing the notice.
   init(
-    alert: BankAlert, model: InboxModel, link: NoticeLink.Ref? = nil,
-    finished: @escaping () -> Void
+    alert: BankAlert, model: InboxModel, dashboard: DashboardModel, link: NoticeLink.Ref? = nil,
+    finished: @escaping (Dashboard?) -> Void
   ) {
     self.alert = alert
     self.model = model
+    self.dashboard = dashboard
     self.finished = finished
     _chosen = State(initialValue: link.flatMap { ref in alert.links?.first { $0.ref == ref }?.key })
   }
@@ -23,6 +28,14 @@ struct AlertReviewSheet: View {
   private var link: NoticeLink? { links.first { $0.key == chosen } }
 
   var body: some View {
+    if let move {
+      MoneyMovedSheet(move: move, model: dashboard, closed: finished).transition(.opacity)
+    } else {
+      review
+    }
+  }
+
+  private var review: some View {
     PepperSheet(
       title: alert.hasMatches ? "Comparar movimientos" : "Revisar aviso",
       action: alert.hasMatches ? "Es el mismo · Descartar aviso" : "Confirmar " + noun,
@@ -112,15 +125,19 @@ struct AlertReviewSheet: View {
   }
 
   private func accept() async {
-    let outcome = await model.resolve(
-      .accept(alert, link: link?.ref),
-      success: link.map { "Registrado con " + $0.description + "." }
-        ?? (alert.isIncome ? "Ingreso registrado." : "Gasto registrado."))
-    if outcome != .failed { finished() }
+    let link = link
+    switch await model.resolve(.accept(alert, link: link?.ref), holding: true) {
+    case .done:
+      let result = MoneyMove(alert, link: link, data: dashboard.data)
+      guard let result else { return finished(nil) }
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { move = result }
+    case .changed: finished(nil)
+    case .failed: break
+    }
   }
   private func discard() async {
     let outcome = await model.resolve(.discard(alert), success: "Aviso descartado.")
-    if outcome != .failed { finished() }
+    if outcome != .failed { finished(nil) }
   }
 }
 

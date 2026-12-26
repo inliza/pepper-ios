@@ -56,6 +56,38 @@ final class AccountTests: XCTestCase {
     XCTAssertNil(card.account)
   }
 
+  func testCardWithTwoCurrencies() throws {
+    var card = ProductDraft(kind: .card, name: "Visa", amount: "8200", limit: "50000")
+    card.dollars = true
+    XCTAssertNil(card.account)
+    card.dollarLimit = "2000"
+    XCTAssertEqual(try XCTUnwrap(card.account?.balances).map(\.opening_balance), ["-8200", "0"])
+    card.dollarDebt = "150,50"
+    let json = try payload(card)
+    for key in ["currency", "opening_balance", "credit_limit"] { XCTAssertNil(json[key], key) }
+    XCTAssertEqual(
+      json["balances"] as? [[String: String]],
+      [
+        ["currency": "DOP", "opening_balance": "-8200", "credit_limit": "50000"],
+        ["currency": "USD", "opening_balance": "-150.50", "credit_limit": "2000"],
+      ])
+    card.dollarDebt = "x"
+    XCTAssertNil(card.account)
+  }
+
+  func testCardCurrenciesAreOneProduct() throws {
+    let json = """
+      [{"id":"c","name":"Visa","kind":"credit_card","currency":"USD","balance":"1850","credit_limit":"2000"},
+      {"id":"c","name":"Visa","kind":"credit_card","currency":"DOP","balance":"41800","credit_limit":"50000"},
+      {"id":"b","name":"Diaria","kind":"bank","currency":"DOP","balance":"10"}]
+      """
+    let accounts = try JSONDecoder().decode([Wallet].self, from: Data(json.utf8))
+    let data = Dashboard(positions: [], accounts: accounts)
+    XCTAssertEqual(data.currencies(of: accounts[0]).map(\.currency), ["DOP", "USD"])
+    XCTAssertEqual(data.limits(of: accounts[1]), "RD$50,000 y US$2,000")
+    XCTAssertEqual(data.currencies(of: accounts[2]).map(\.key), [accounts[2].key])
+  }
+
   func testDebtUsesLimitLessAvailable() throws {
     let json = """
       [{"id":"1","name":"Visa","kind":"credit_card","currency":"DOP","balance":"41800","credit_limit":"50000"},

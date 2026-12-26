@@ -214,6 +214,7 @@ private struct DepositSheet: View {
   @State private var error: String?
   @State private var inbox: InboxModel
   @State private var chosen: String?
+  @State private var move: MoneyMove?
   @Environment(\.dynamicTypeSize) private var size
   @Environment(\.dismiss) private var dismiss
 
@@ -240,8 +241,26 @@ private struct DepositSheet: View {
   var body: some View {
     let notices = notices
     let notice = notices.alert(chosen)
+    Group {
+      if let move {
+        MoneyMovedSheet(move: move, model: model) { model.settle($0, after: dismiss) }
+      } else {
+        form(notices, notice)
+      }
+    }
+    .presentationDetents(
+      size.isAccessibilitySize ? [.large] : [.height(notices.options.isEmpty && move == nil ? 540 : 600), .large])
+    .task { await inbox.load() }
+    .onAppear {
+      amount = NSDecimalNumber(decimal: deposit.amount.value).stringValue
+      selected = wallets.first { $0.id == preferredAccount }?.key
+        ?? (wallets.count == 1 ? wallets.first?.key ?? "" : "")
+    }
+  }
+
+  private func form(_ notices: NoticeChoice, _ notice: BankAlert?) -> some View {
     let art = LinkArt.concept(deposit.description, category: "ingreso")
-    PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving || inbox.saving,
+    return PepperSheet(title: deposit.description, action: "Confirmar ingreso", saving: saving || inbox.saving,
       disabled: notice == nil && (wallet == nil || value == nil), message: error ?? inbox.error,
       submit: { Task { if let notice { await accept(notice) } else { await submit() } } },
       note: BankAlert.ownMoney
@@ -270,24 +289,14 @@ private struct DepositSheet: View {
         options: notices.options, title: "Usar un aviso de la Bandeja", other: "Elegir otro aviso",
         chosen: $chosen)
     }
-    .presentationDetents(
-      size.isAccessibilitySize ? [.large] : [.height(notices.options.isEmpty ? 540 : 600), .large])
-    .task { await inbox.load() }
-    .onAppear {
-      amount = NSDecimalNumber(decimal: deposit.amount.value).stringValue
-      selected = wallets.first { $0.id == preferredAccount }?.key
-        ?? (wallets.count == 1 ? wallets.first?.key ?? "" : "")
-    }
   }
 
   /// Accepting the notice records the deposit, so the money is counted once.
   private func accept(_ notice: BankAlert) async {
     error = nil
-    switch await inbox.resolve(.accept(notice, link: deposit.link), success: "") {
+    switch await inbox.resolve(.accept(notice, link: deposit.link), holding: true) {
     case .done:
-      saved("Ingreso registrado en " + (notice.account?.name ?? "tu cuenta") + ".", nil)
-      dismiss()
-      await model.reload()
+      move = MoneyMove(notice, link: notice.links?.first { $0.ref == deposit.link }, data: model.data)
     case .changed:
       chosen = nil
       await inbox.load()

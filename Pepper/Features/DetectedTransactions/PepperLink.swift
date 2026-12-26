@@ -82,14 +82,16 @@ struct LinkHero: View {
 
 /// The figure of a movement that cannot be typed over.
 struct LinkFigure: View {
-  let caption: String
+  var caption: String?
   let amount: Amount
   let currency: String
 
   var body: some View {
     VStack(spacing: 2) {
-      Text(caption).font(.subheadline).foregroundStyle(Color.welcomeCaption)
-        .multilineTextAlignment(.center)
+      if let caption {
+        Text(caption).font(.subheadline).foregroundStyle(Color.welcomeCaption)
+          .multilineTextAlignment(.center)
+      }
       HStack(spacing: 5) {
         Text(currency == "DOP" ? "RD$" : currency == "USD" ? "US$" : currency)
           .font(.title2.bold()).foregroundStyle(Color.welcomeCaption)
@@ -123,10 +125,11 @@ struct LinkFact: View {
 extension BankAlert {
   /// The account of the notice, as it reads in the rest of the app.
   func accountFact(_ label: String) -> LinkFact {
+    LinkFact(tile: accountLetters, label: label, text: accountText ?? "")
+  }
+  var accountLetters: String {
     let currency = draft.currency ?? ""
-    return LinkFact(
-      tile: account?.kind == "credit_card" ? "TC" : currency == "DOP" ? "RD" : String(currency.prefix(2)),
-      label: label, text: accountText ?? "")
+    return account?.kind == "credit_card" ? "TC" : currency == "DOP" ? "RD" : String(currency.prefix(2))
   }
 }
 

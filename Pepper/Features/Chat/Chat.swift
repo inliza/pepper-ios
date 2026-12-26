@@ -310,7 +310,7 @@ struct PottsView: View {
     @Bindable var chat = chat
     VStack(spacing: 12) {
       HStack(spacing: 4) {
-        PottsFace(thinking: chat.thinking, still: chat.hasError && !chat.busy)
+        PottsFace(thinking: false)
         Text("Pepper").font(.title.bold())
         Spacer()
         Button {

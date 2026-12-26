@@ -43,6 +43,17 @@ struct ExpenseDraft {
   }
 }
 
+/// What is being written, owned by the dashboard so that a rebuilt sheet neither loses it
+/// nor changes the identifier that prevents duplicates. Every opening starts a new one.
+@MainActor @Observable final class ExpenseForm {
+  let requestID = UUID().uuidString
+  var draft = ExpenseDraft()
+  var sourceKey = ""
+  var confirm = false
+  var saving = false
+  var error: String?
+}
+
 struct ExpenseCategoryPicker: View {
   let categories: [ExpenseCategory]
   @Binding var selection: String
@@ -64,18 +75,24 @@ struct ExpenseEntrySheet: View {
   let model: DashboardModel
   let categories: [ExpenseCategory]
   let saved: (String, Date, String) -> Void
-  @State private var draft = ExpenseDraft()
-  @State private var sourceKey = ""
-  @State private var requestID = UUID().uuidString
-  @State private var confirm = false
-  @State private var saving = false
-  @State private var error: String?
+  @Bindable private var entry: ExpenseForm
   @Environment(\.dismiss) private var dismiss
 
+  init(
+    model: DashboardModel, categories: [ExpenseCategory],
+    saved: @escaping (String, Date, String) -> Void
+  ) {
+    self.model = model
+    self.categories = categories
+    self.saved = saved
+    entry = model.expenseForm
+  }
+
+  private var draft: ExpenseDraft { entry.draft }
   private var sources: [Wallet] { ExpenseDraft.sources(model.data?.accounts ?? []) }
-  private var source: Wallet? { sources.first { $0.key == sourceKey } }
+  private var source: Wallet? { sources.first { $0.key == entry.sourceKey } }
   private var payload: [String: String]? {
-    source.flatMap { draft.payload(source: $0, requestID: requestID) }
+    source.flatMap { draft.payload(source: $0, requestID: entry.requestID) }
   }
 
   var body: some View {
@@ -90,21 +107,21 @@ struct ExpenseEntrySheet: View {
 
   private var form: some View {
     PepperSheet(
-      title: "Registrar gasto", action: "Registrar gasto", saving: saving,
-      disabled: payload == nil, message: error, submit: { confirm = true }
+      title: "Registrar gasto", action: "Registrar gasto", saving: entry.saving,
+      disabled: payload == nil, message: entry.error, submit: { entry.confirm = true }
     ) {
       PepperAmount(
-        label: "Monto gastado", currency: source?.currency ?? model.currency, amount: $draft.amount
+        label: "Monto gastado", currency: source?.currency ?? model.currency, amount: $entry.draft.amount
       ).padding(.bottom, 18)
-      PepperRow(label: "Concepto") { TextField("Almuerzo", text: $draft.description) }
-      AccountPicker(label: "Pagado con", accounts: sources, data: model.data, selection: $sourceKey)
+      PepperRow(label: "Concepto") { TextField("Almuerzo", text: $entry.draft.description) }
+      AccountPicker(label: "Pagado con", accounts: sources, data: model.data, selection: $entry.sourceKey)
       if !categories.isEmpty {
         PepperRow(label: "Categoría") {
-          ExpenseCategoryPicker(categories: categories, selection: $draft.categoryID)
+          ExpenseCategoryPicker(categories: categories, selection: $entry.draft.categoryID)
         }
       }
       PepperRow(label: "Fecha") {
-        DatePicker("Fecha", selection: $draft.date, in: ...Date.now, displayedComponents: .date)
+        DatePicker("Fecha", selection: $entry.draft.date, in: ...Date.now, displayedComponents: .date)
           .labelsHidden()
       }
       if let source, let left = draft.remaining(in: source) {
@@ -119,8 +136,8 @@ struct ExpenseEntrySheet: View {
       }
     }
     .environment(\.timeZone, ProductDraft.zone).environment(\.locale, Locale(identifier: "es_DO"))
-    .onAppear { if sources.count == 1 { sourceKey = sources[0].key } }
-    .confirmationDialog("¿Registrar este gasto?", isPresented: $confirm, titleVisibility: .visible) {
+    .onAppear { if sources.count == 1 { entry.sourceKey = sources[0].key } }
+    .confirmationDialog("¿Registrar este gasto?", isPresented: $entry.confirm, titleVisibility: .visible) {
       Button("Confirmar gasto") { Task { await submit() } }
       Button("Cancelar", role: .cancel) {}
     } message: {
@@ -135,10 +152,9 @@ struct ExpenseEntrySheet: View {
   private func name(_ wallet: Wallet) -> String { model.data?.label(wallet) ?? wallet.name }
 
   private func submit() async {
-    guard !saving, let source, let payload else { return }
-    saving = true
-    error = nil
-    defer { saving = false }
+    guard !entry.saving, let source, let payload else { return }
+    entry.saving = true
+    entry.error = nil
     do {
       _ = try await model.repository.recordTransaction(payload)
       saved("Gasto registrado.", draft.date, source.currency)
@@ -146,12 +162,15 @@ struct ExpenseEntrySheet: View {
       // An earlier attempt with this identifier was stored even though its response was lost.
       saved("Este gasto ya estaba registrado. Revisa sus datos.", draft.date, source.currency)
     } catch APIClient.APIError.unauthorized {
-      error = "Tu sesión venció. Cierra sesión y vuelve a entrar."
+      entry.error = "Tu sesión venció. Cierra sesión y vuelve a entrar."
+      entry.saving = false
       return
     } catch {
-      self.error = "No pudimos confirmar el gasto. Puedes reintentar sin duplicarlo."
+      entry.error = "No pudimos confirmar el gasto. Puedes reintentar sin duplicarlo."
+      entry.saving = false
       return
     }
+    // Still saving: nothing can be sent again while the sheet closes.
     dismiss()
     await model.reload()
   }

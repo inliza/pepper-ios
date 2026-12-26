@@ -3,17 +3,30 @@ import SwiftUI
 /// One product: its figure, what can be done with it and its movements.
 struct ProductDetail: View {
   private enum Action: Identifiable {
-    case pay, bill(Payment), correct, held, limit, dates, transfer, rename, institution, instalments
+    case pay(Wallet), bill(Payment), correct(Wallet), limit(Wallet), currency(String)
+    case held, dates, transfer, rename, institution, instalments
     var id: String {
-      if case .bill(let bill) = self { return "bill-" + bill.id }
-      return String(describing: self)
+      switch self {
+      case .bill(let bill): "bill-" + bill.id
+      case .pay(let card): "pay-" + card.key
+      case .correct(let account): "correct-" + account.key
+      case .limit(let card): "limit-" + card.key
+      default: String(describing: self)
+      }
     }
+  }
+  /// One of the currencies of a card, for what is done in only one of them.
+  private struct Choice {
+    let wallets: [Wallet]
+    let label: (Wallet) -> String
+    let action: (Wallet) -> Action
   }
   let model: DashboardModel
   let key: String
   let jump: (PepperPlace) -> Void
   let ask: (String) -> Void
   @State private var action: Action?
+  @State private var choice: Choice?
   @State private var notice = TransactionUndo()
 
   var body: some View {
@@ -26,7 +39,7 @@ struct ProductDetail: View {
             VStack(spacing: 8) { options(account, data) }
           }
           if account.kind == "loan", let loan = data.loan(account) { terms(loan, account) }
-          AccountActivity(account: account, model: model, data: data)
+          AccountActivity(accounts: data.currencies(of: account), model: model, data: data)
         } else if model.data != nil {
           Text("Este producto ya no está disponible.").foregroundStyle(Color.welcomeCaption)
         }
@@ -34,12 +47,24 @@ struct ProductDetail: View {
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
     .clearsMenu().navigationTitle("").navigationBarTitleDisplayMode(.inline)
-    .hidePotts(action != nil)
+    .hidePotts(action != nil || choice != nil)
     .refreshable { await model.reload() }
     .safeAreaInset(edge: .top, spacing: 0) {
       TransactionUndoBanner(undo: notice) {
         Task { if await notice.undo(using: model.repository) { await model.reload() } }
       }.padding(.horizontal, 20)
+    }
+    .confirmationDialog(
+      "¿En qué moneda?",
+      isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
+      titleVisibility: .visible, presenting: choice
+    ) { choice in
+      ForEach(choice.wallets, id: \.key) { wallet in
+        Button(Self.named(wallet.currency) + " · " + choice.label(wallet)) {
+          action = choice.action(wallet)
+        }
+      }
+      Button("Cancelar", role: .cancel) {}
     }
     .sheet(item: $action) { item in
       if let account = model.data?.accounts.first(where: { $0.key == key }) {
@@ -51,11 +76,12 @@ struct ProductDetail: View {
   @ViewBuilder private func sheet(_ item: Action, _ account: Wallet) -> some View {
     let saved = { (message: String) in notice.present(message, for: nil) }
     switch item {
-    case .pay: CardPaymentSheet(model: model, card: account, saved: saved)
+    case .pay(let card): CardPaymentSheet(model: model, card: card, saved: saved)
     case .bill(let bill): PaymentSheet(bill: bill, model: model, undo: notice)
-    case .correct: CorrectionSheet(model: model, account: account, saved: saved)
+    case .correct(let account): CorrectionSheet(model: model, account: account, saved: saved)
     case .held: HeldMoneySheet(model: model, account: account, saved: saved)
-    case .limit: CardLimitSheet(model: model, card: account, saved: saved)
+    case .limit(let card): CardLimitSheet(model: model, card: card, saved: saved)
+    case .currency(let code): CardCurrencySheet(model: model, card: account, currency: code, saved: saved)
     case .dates:
       CardDatesSheet(
         model: model, card: account, current: model.data?.cardDates(account), saved: saved)
@@ -67,14 +93,22 @@ struct ProductDetail: View {
   }
 
   private func hero(_ account: Wallet, _ data: Dashboard) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
+    let wallets = data.currencies(of: account)
+    return VStack(alignment: .leading, spacing: 4) {
       Text(account.titled).font(.subheadline).foregroundStyle(Color.heroCaption)
         .accessibilityAddTraits(.isHeader)
-      Text(account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel)
-        .heroFigure()
-        .accessibilityLabel(account.amountLabel).accessibilityIdentifier("productAmount")
-      Text(subtitle(account, data)).font(.footnote).monospacedDigit().foregroundStyle(Color.heroCaption)
-        .accessibilityIdentifier("productDetail")
+      ForEach(wallets, id: \.key) { account in
+        let first = account.key == wallets.first?.key
+        let suffix = first ? "" : account.currency
+        if !first {
+          Rectangle().fill(.white.opacity(0.23)).frame(height: 1).padding(.vertical, 8)
+        }
+        Text(account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel)
+          .heroFigure()
+          .accessibilityLabel(account.amountLabel).accessibilityIdentifier("productAmount" + suffix)
+        Text(subtitle(account, data)).font(.footnote).monospacedDigit()
+          .foregroundStyle(Color.heroCaption).accessibilityIdentifier("productDetail" + suffix)
+      }
       if let bank = data.bank(of: account), bank != account.name {
         Text(bank).font(.footnote).foregroundStyle(Color.heroCaption)
       }
@@ -107,16 +141,28 @@ struct ProductDetail: View {
   @ViewBuilder private func options(_ account: Wallet, _ data: Dashboard) -> some View {
     switch account.kind {
     case "credit_card":
-      if let debt = account.debt, debt > 0 {
+      let cards = data.currencies(of: account).filter { $0.debt != nil }
+      let owed = cards.filter { ($0.debt ?? 0) > 0 }
+      if !owed.isEmpty {
         option("Marcar como pagada", "Registra el pago desde tu cuenta", "checkmark") {
-          let bill = data.pending(account.currency).first { $0.account_id == account.id }
-          action = bill.map { .bill($0) } ?? .pay
+          choose(owed, label: Self.owes) { card in
+            data.pending(card.currency).first { $0.account_id == card.id }.map { .bill($0) }
+              ?? .pay(card)
+          }
         }
       }
-      if account.debt != nil {
-        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") { action = .correct }
-        option("Cambiar límite", account.credit_limit?.text(account.currency), "arrow.up.arrow.down") {
-          action = .limit
+      if !cards.isEmpty {
+        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") {
+          choose(cards, label: Self.owes) { .correct($0) }
+        }
+        option("Cambiar límite", data.limits(of: account), "arrow.up.arrow.down") {
+          choose(cards, label: { $0.credit_limit?.text($0.currency) ?? "" }) { .limit($0) }
+        }
+        if cards.count == 1 {
+          let code = account.currency == "DOP" ? "USD" : "DOP"
+          option(
+            "Agregar " + Self.named(code).lowercased(), "Si la misma tarjeta tiene otra deuda", "plus"
+          ) { action = .currency(code) }
         }
       }
       option("Corte y pago", data.cardDates(account)?.text ?? "Agregar fechas", "calendar") {
@@ -131,7 +177,9 @@ struct ProductDetail: View {
         option("Ver la cuota", "En Presupuesto, Deudas", "calendar") { jump(.debts) }
       }
       if account.balance != nil {
-        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") { action = .correct }
+        option("Corregir lo que debes", "Si no coincide con tu banco", "equal") {
+          action = .correct(account)
+        }
       }
     case "bank", "cash":
       if account.balance != nil {
@@ -139,7 +187,7 @@ struct ProductDetail: View {
           "Corregir balance",
           account.kind == "cash" ? "Si no coincide con lo que tienes" : "Si no coincide con tu banco",
           "equal"
-        ) { action = .correct }
+        ) { action = .correct(account) }
         // Without this list a change could forget what someone already has.
         if data.custody != nil {
           option(
@@ -165,6 +213,23 @@ struct ProductDetail: View {
       Button { ask(phrase) } label: {
         OptionRow(pepper: "Pedírselo a Pepper", detail: "«" + phrase + "»")
       }.buttonStyle(.plain)
+    }
+  }
+
+  static func named(_ currency: String) -> String {
+    currency == "DOP" ? "Pesos" : currency == "USD" ? "Dólares" : currency
+  }
+  private static func owes(_ card: Wallet) -> String {
+    "debes " + Amount(value: card.debt ?? 0).text(card.currency)
+  }
+  /// Asks for the currency only when there is more than one.
+  private func choose(
+    _ wallets: [Wallet], label: @escaping (Wallet) -> String, action next: @escaping (Wallet) -> Action
+  ) {
+    if wallets.count == 1 {
+      action = next(wallets[0])
+    } else {
+      choice = Choice(wallets: wallets, label: label, action: next)
     }
   }
 

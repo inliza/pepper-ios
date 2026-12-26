@@ -78,7 +78,9 @@ struct HomeView: View {
         ], phrase: "Gasté RD$850 en comida", ask: ask
       ) { choice in
         switch choice {
-        case .add(let item): adding = item
+        case .add(let item):
+          if case .expense = item { model.expenseForm = ExpenseForm() }
+          adding = item
         case .product: choosingProduct = true
         }
       }
@@ -230,7 +232,7 @@ struct HomeView: View {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
               Text("Estimado · " + rate.text)
-              Text("Tasa del " + LocalDay.text(rate.updated_at).lowercased())
+              Text("Tasa del " + rate.origin)
             }
             Image(systemName: "pencil")
           }

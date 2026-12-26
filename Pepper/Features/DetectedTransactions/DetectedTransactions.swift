@@ -246,10 +246,14 @@ extension DashboardRepository: InboxAPI {
       reviews[id] = review
       return id
     }
-    func confirm(_ id: UUID) {
+    func confirm(_ id: UUID) async {
       guard let review = reviews.removeValue(forKey: id) else { return }
       if review.decision == .edit { return edit(review) }
       moved[review.code] = review.decision == .accept ? "accepted" : "discarded"
+      if review.decision == .accept, let alert = items.first(where: { $0.code == review.code }) {
+        await DemoProducts.record(alert)
+        if review.link == nil { await DemoBudget.record(alert) }
+      }
     }
   }
 #endif

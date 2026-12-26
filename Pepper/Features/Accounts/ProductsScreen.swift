@@ -44,7 +44,18 @@ extension Dashboard {
   func bank(of account: Wallet) -> String? {
     banks.first { $0.id == account.institution_id }?.name
   }
+  /// A card in each of its currencies, pesos first. Any other product stands alone.
+  func currencies(of account: Wallet) -> [Wallet] {
+    guard account.kind == "credit_card" else { return [account] }
+    return accounts.filter { $0.id == account.id }
+      .sorted { ($0.currency == "DOP" ? "" : $0.currency) < ($1.currency == "DOP" ? "" : $1.currency) }
+  }
   func loan(_ account: Wallet) -> LoanBody? { loans.first { $0.account_id == account.id } }
+  /// "RD$60,000 y US$2,000"
+  func limits(of account: Wallet) -> String {
+    currencies(of: account).compactMap { card in card.credit_limit?.text(card.currency) }
+      .joined(separator: " y ")
+  }
   /// Amounts by currency, pesos first: "RD$1,000 y US$20".
   static func joined(_ totals: [String: Decimal]) -> String {
     totals.keys.sorted().map { Amount(value: totals[$0] ?? 0).text($0) }.joined(separator: " y ")
@@ -148,7 +159,10 @@ struct ProductsScreen: View {
   @ViewBuilder private func section(
     _ title: String, _ kinds: [String], _ data: Dashboard, color: Color = .pepperSoft
   ) -> some View {
-    let rows = data.accounts.filter { kinds.contains($0.kind) }
+    // A card with several currencies is one product.
+    let rows = data.accounts.filter { account in
+      kinds.contains(account.kind) && data.currencies(of: account).first?.key == account.key
+    }
     if !rows.isEmpty {
       CardSection(title: title, color: color) {
         ForEach(rows, id: \.key) { account in
@@ -184,7 +198,7 @@ private struct ProductsTotal: View {
       }
       if let rate {
         Button(action: editRate) {
-          caption(rate.text + (owed.map { " · d" + $0 } ?? "")).multilineTextAlignment(.leading)
+          caption(rate.text + (rate.official ? " · Banco Central" : "") + (owed.map { " · d" + $0 } ?? "")).multilineTextAlignment(.leading)
             .contentShape(Rectangle().inset(by: -12))
         }.buttonStyle(.plain).accessibilityHint("Cambia la tasa con la que se estima tu total")
           .accessibilityIdentifier("productsRate")
@@ -226,26 +240,30 @@ private struct ProductRow: View {
           }
         }
         Spacer(minLength: 4)
-        Text(amount).monospacedDigit().accessibilityLabel(account.amountLabel)
+        VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+          ForEach(data.currencies(of: account), id: \.key) { account in
+            Text(account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel)
+              .accessibilityLabel(account.amountLabel)
+          }
+        }.monospacedDigit()
         if !size.isAccessibilitySize {
           Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
             .accessibilityHidden(true)
         }
       }
-      if let limit = account.credit_limit, let debt = account.debt, limit.value > 0 {
-        BudgetBar(fraction: MonthBudget.fraction(debt, of: limit.value), over: debt > limit.value)
+      ForEach(data.currencies(of: account), id: \.key) { account in
+        if let limit = account.credit_limit, let debt = account.debt, limit.value > 0 {
+          BudgetBar(fraction: MonthBudget.fraction(debt, of: limit.value), over: debt > limit.value)
+        }
       }
     }.frame(minHeight: 48).contentShape(Rectangle()).accessibilityElement(children: .combine)
-  }
-
-  private var amount: String {
-    account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel
   }
 
   private var detail: String {
     switch account.kind {
     case "credit_card":
-      return account.credit_limit.map { "Límite " + $0.text(account.currency) } ?? ""
+      let limits = data.limits(of: account)
+      return limits.isEmpty ? "" : "Límite " + limits
     case "loan":
       guard let loan = data.loan(account) else { return "Completa sus cuotas" }
       return "Cuota de " + loan.fee.text(account.currency)

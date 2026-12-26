@@ -49,7 +49,7 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(accept.waitForExistence(timeout: 5))
     capture(app, "Revisar gasto")
     accept.tap()
-    XCTAssertTrue(app.staticTexts["Gasto registrado."].waitForExistence(timeout: 5))
+    finish(app, "Gasto registrado", tapping: true)
     XCTAssertTrue(app.staticTexts["Supermercado"].waitForNonExistence(timeout: 5))
 
     app.buttons["Comparar"].tap()
@@ -120,6 +120,83 @@ final class InboxUITests: XCTestCase {
     return app
   }
 
+  /// Popps shows the result and closes by itself, or sooner with "Listo".
+  @MainActor private func finish(_ app: XCUIApplication, _ title: String, tapping: Bool = false) {
+    XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 8))
+    let done = app.buttons["Listo"]
+    if tapping {
+      XCTAssertTrue(done.waitForExistence(timeout: 5))
+      let frame = done.frame
+      for _ in 0..<20 where done.exists && !done.isEnabled { Thread.sleep(forTimeInterval: 0.1) }
+      // By its place: looking for it again could be late if it is already closing.
+      app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
+    XCTAssertTrue(app.staticTexts[title].waitForNonExistence(timeout: tapping ? 2.5 : 10))
+  }
+
+  /// From home, without touching anything after confirming: what moved, what changed and the way back.
+  @MainActor func testPoppsShowsWhereTheMoneyGoes() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_CATALOG"] = #"[{"id":"p","name":"Popular","code":"BPD"}]"#
+    app.launchEnvironment["PEPPER_TEST_ACCOUNTS"] =
+      #"[{"id":"a","name":"Diaria","kind":"bank","currency":"DOP","balance":"9000","personal_balance":"9000","institution_id":"p","last_four_digits":"0001"},{"id":"v","name":"Visa","kind":"credit_card","currency":"DOP","balance":"18000","credit_limit":"20000","institution_id":"p","last_four_digits":"1234"}]"#
+    app.launchEnvironment["PEPPER_TEST_BUDGET"] = """
+      {"month":"2026-12","estimated":false,"missing":[],"free":null,"income":"60000.00","unassigned":"0.00",
+       "groups":{"fixed":{"amount":"0","paid":"0"},"debts":{"amount":"0","paid":"0"},"savings":{"amount":"0","paid":"0"},"daily":{"amount":"14000","paid":"6000"}},
+       "items":[],"categories":[
+         {"category_id":"s","category":"Supermercado","currency":"DOP","limit":"10000","spent":"5000","remaining":"5000"},
+         {"category_id":"c","category":"Salidas","currency":"DOP","limit":"4000","spent":"1000","remaining":"3000"}]}
+      """
+    func notice(_ code: String, _ amount: String, _ name: String, _ account: String, _ category: String) -> String {
+      let (kind, title, digits) = account == "v" ? ("credit_card", "Visa", "1234") : ("bank", "Diaria", "0001")
+      return """
+        {"code":"\(code)","bank":"BPD","version":1,"status":"pending","extraction":"rules",
+        "draft":{"kind":"expense","amount":"\(amount)","currency":"DOP","description":"\(name)","last_four":"\(digits)","account_id":"\(account)","category_id":"\(category)","occurred_at":"2026-12-20T10:00:00-04:00"},
+        "account":{"id":"\(account)","name":"\(title)","kind":"\(kind)","last_four_digits":"\(digits)"},"candidates":[],
+        "missing":[],"pending_matches":[],"possible_duplicates":[],"links":[]}
+        """
+    }
+    app.launchEnvironment["PEPPER_TEST_INBOX"] =
+      "[" + [notice("DDDDDDD1", "850.00", "Super Ejemplo", "a", "s"), notice("DDDDDDD2", "300.00", "Café Ejemplo", "v", "c")]
+      .joined(separator: ",") + "]"
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+
+    let review = app.buttons["homeReviewAlert"]
+    XCTAssertTrue(review.waitForExistence(timeout: 8))
+    for _ in 0..<5 where !review.isHittable { app.swipeUp() }
+    review.tap()
+    XCTAssertTrue(app.buttons["Confirmar gasto"].waitForExistence(timeout: 5))
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado"].waitForExistence(timeout: 5))
+    XCTAssertTrue(fact(app, "Diaria", "RD$8,150").waitForExistence(timeout: 6))
+    XCTAssertTrue(fact(app, "Te queda en Supermercado", "RD$4,150").waitForExistence(timeout: 6))
+    capture(app, "Popps con cuenta")
+    // It closes by itself and the next notice takes its place.
+    XCTAssertTrue(app.staticTexts["Gasto registrado"].waitForNonExistence(timeout: 9))
+    XCTAssertTrue(app.staticTexts["Café Ejemplo"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Bandeja, 1 por revisar"].exists)
+
+    review.tap()
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(fact(app, "Debes en Visa", "RD$2,300").waitForExistence(timeout: 8))
+    XCTAssertTrue(fact(app, "Te queda en Salidas", "RD$2,700").waitForExistence(timeout: 6))
+    capture(app, "Popps con tarjeta")
+    finish(app, "Gasto registrado")
+    let calm = app.buttons["Bandeja al día"]
+    XCTAssertTrue(calm.waitForExistence(timeout: 5))
+    calm.tap()
+    XCTAssertTrue(app.staticTexts["Todo revisado. No tienes avisos pendientes."].waitForExistence(timeout: 5))
+    capture(app, "Bandeja al día")
+  }
+
+  @MainActor private func fact(_ app: XCUIApplication, _ label: String, _ value: String) -> XCUIElement {
+    app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", label, value)).firstMatch
+  }
+
   @MainActor private func openInbox(_ app: XCUIApplication, _ label: String) {
     let link = app.buttons[label]
     XCTAssertTrue(link.waitForExistence(timeout: 8))
@@ -147,7 +224,7 @@ final class InboxUITests: XCTestCase {
     app.buttons["Asociar"].tap()
     XCTAssertTrue(app.buttons["Quitar"].waitForExistence(timeout: 3))
     app.buttons["Confirmar ingreso"].tap()
-    XCTAssertTrue(app.staticTexts["Registrado con Pago mensual."].waitForExistence(timeout: 5))
+    finish(app, "Ingreso registrado")
 
     let other = app.otherElements["alert-BBBBBBB3"].buttons["Revisar"]
     for _ in 0..<4 where !other.isHittable { app.swipeUp() }
@@ -164,7 +241,7 @@ final class InboxUITests: XCTestCase {
     app.buttons["Quitar"].tap()
     XCTAssertTrue(app.buttons["Asociar a un pago"].waitForExistence(timeout: 5))
     app.buttons["Confirmar gasto"].tap()
-    XCTAssertTrue(app.staticTexts["Gasto registrado."].waitForExistence(timeout: 5))
+    finish(app, "Gasto registrado")
   }
 
   @MainActor func testDepositAndBillUseTheirNotice() {
@@ -185,7 +262,7 @@ final class InboxUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 1.2)
     capture(app, "Cobro con aviso")
     app.buttons["Confirmar ingreso"].tap()
-    XCTAssertTrue(app.staticTexts["Ingreso registrado en Ahorro."].waitForExistence(timeout: 8))
+    finish(app, "Ingreso registrado")
 
     app.menu.buttons["Presupuesto"].firstMatch.tap()
     let all = app.buttons["Todos los pagos"]
@@ -207,7 +284,7 @@ final class InboxUITests: XCTestCase {
     for _ in 0..<4 where !review.isHittable { app.swipeUp() }
     review.tap()
     app.buttons["Registrar pago"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["Pago registrado."].waitForExistence(timeout: 8))
+    finish(app, "Pago registrado")
   }
 
   @MainActor func testSetsUpMailForwarding() {
@@ -320,7 +397,7 @@ final class InboxUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 1.2)
     capture(app, "Revisar completado")
     confirm.tap()
-    XCTAssertTrue(app.staticTexts["Registrado con Pago mensual."].waitForExistence(timeout: 5))
+    finish(app, "Ingreso registrado")
   }
 
   @MainActor func testNoticeTakesAConceptBesideItsMerchant() {

@@ -45,9 +45,10 @@ struct ProductSheet: View {
         PepperAmount(
           label: draft.kind.debt ? "Deuda actual" : "Saldo inicial", currency: draft.currency,
           amount: $draft.amount)
-        Picker("Moneda", selection: $draft.currency) {
+        Picker("Moneda", selection: currency) {
           Text("DOP").tag("DOP")
           Text("USD").tag("USD")
+          if draft.kind == .card { Text("DOP y USD").tag(Self.both) }
         }.pickerStyle(.menu).tint(.pepper).padding(.bottom, 12)
         PepperRow(label: "Nombre") { TextField("Nombre", text: $draft.name) }
         if draft.kind != .cash {
@@ -58,6 +59,10 @@ struct ProductSheet: View {
       }.disabled(partial)
       if draft.kind == .card {
         number("Límite de crédito", $draft.limit)
+        if draft.dollars {
+          number("Deuda en dólares", $draft.dollarDebt, currency: "USD", placeholder: "0")
+          number("Límite en dólares", $draft.dollarLimit, currency: "USD")
+        }
         day("Día de corte", $draft.closing)
         day("Día de pago", $draft.payment)
       }
@@ -71,12 +76,25 @@ struct ProductSheet: View {
     }.environment(\.timeZone, ProductDraft.zone).environment(\.locale, Locale(identifier: "es_DO"))
   }
 
-  private func number(_ title: String, _ input: Binding<String>, rate: Bool = false) -> some View {
+  private static let both = "DOP y USD"
+  private var currency: Binding<String> {
+    Binding(
+      get: { draft.dollars ? Self.both : draft.currency },
+      set: {
+        draft.dollars = $0 == Self.both
+        draft.currency = draft.dollars ? "DOP" : $0
+      })
+  }
+
+  private func number(
+    _ title: String, _ input: Binding<String>, rate: Bool = false, currency: String? = nil,
+    placeholder: String = "Requerido"
+  ) -> some View {
     PepperRow(label: title) {
       HStack(spacing: 2) {
         Spacer(minLength: 0)
-        if !rate && !input.wrappedValue.isEmpty { Text(draft.currency == "DOP" ? "RD$" : "US$") }
-        PepperNumericField(text: input, title: title, rate: rate)
+        if !rate && !input.wrappedValue.isEmpty { Text((currency ?? draft.currency) == "DOP" ? "RD$" : "US$") }
+        PepperNumericField(text: input, title: title, rate: rate, placeholder: placeholder)
         if rate { Text("%") }
       }
     }

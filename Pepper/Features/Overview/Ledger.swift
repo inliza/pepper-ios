@@ -111,7 +111,8 @@ struct LedgerRow: View {
   }
 }
 struct AccountActivity: View {
-  let account: Wallet
+  /// The product in each of its currencies.
+  let accounts: [Wallet]
   let model: DashboardModel
   let data: Dashboard
   @State private var items: [Movement]?
@@ -130,7 +131,7 @@ struct AccountActivity: View {
           } label: {
             HStack(spacing: 11) {
               ConceptIcon(name: item.name, category: item.hint(), size: 38)
-              LedgerRow(item: item, data: data, account: account)
+              LedgerRow(item: item, data: data, account: side(of: item))
             }.contentShape(Rectangle())
           }.buttonStyle(.plain)
         }
@@ -147,20 +148,28 @@ struct AccountActivity: View {
     }.task(id: model.revision) { await load() }
   }
 
+  private func side(of item: Movement) -> Wallet? {
+    let arrives = item.destination_account_id == accounts.first?.id
+    let code = arrives ? item.destination_currency ?? item.currency : item.currency
+    return accounts.first { $0.currency == code } ?? accounts.first
+  }
+
   private func load() async {
+    guard let account = accounts.first else { return }
+    let single = accounts.count == 1
     failed = false
     #if DEBUG && targetEnvironment(simulator)
       if DemoProducts.active {
         items = (data.activity ?? []).filter {
           ($0.account_id == account.id || $0.destination_account_id == account.id)
-            && $0.currency == account.currency
+            && (!single || $0.currency == account.currency)
         }
         return
       }
     #endif
     do {
       items = try await model.repository.history(
-        "account_id=" + account.id + "&currency=" + account.currency)
+        "account_id=" + account.id + (single ? "&currency=" + account.currency : ""))
     } catch { if !Task.isCancelled { failed = true } }
   }
 }

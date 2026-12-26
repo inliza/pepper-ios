@@ -43,10 +43,13 @@ final class TransactionUndo {
   private(set) var message: String?
   private(set) var error: String?
   private(set) var saving = false
+  /// Tells one confirmation from the next, so Popps winks at each.
+  private(set) var count = 0
 
   func present(_ message: String, for transaction: PostedTransaction?) {
     self.message = message
     self.transaction = transaction
+    count += 1
     error = nil
   }
 
@@ -81,8 +84,9 @@ struct TransactionUndoBanner: View {
     if let message = undo.message {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
-          Label(message, systemImage: "checkmark.circle.fill")
-            .font(.subheadline.weight(.semibold))
+          PoppsWink(size: 34).id(undo.count).frame(width: 40, height: 40)
+            .background(Color.pepperHomeSurface, in: Circle())
+          Text(message).font(.subheadline.weight(.semibold))
           Spacer(minLength: 4)
           if let transaction = undo.transaction {
             TimelineView(.explicit([.now, transaction.undoUntil])) { context in

@@ -9,6 +9,7 @@ final class InboxModel {
   /// Kept while the answer is unknown: confirming the same proposal twice records it only once.
   @ObservationIgnored private var attempt: (review: AlertReview, proposal: UUID)?
   private var page = 1
+  @ObservationIgnored private var held: String?
   private(set) var items: [BankAlert]?
   private(set) var hasMore = false
   private(set) var failed = false
@@ -63,12 +64,18 @@ final class InboxModel {
     }
   }
 
+  func release() {
+    items?.removeAll { $0.code == held }
+    held = nil
+  }
+
   func clearMessages() {
     notice = nil
     error = nil
   }
 
-  func resolve(_ review: AlertReview, success: String) async -> Outcome {
+  /// With `holding`, a resolved notice stays in the list until `release`, while its result shows.
+  func resolve(_ review: AlertReview, success: String = "", holding: Bool = false) async -> Outcome {
     guard !saving else { return .failed }
     saving = true
     clearMessages()
@@ -83,8 +90,11 @@ final class InboxModel {
       }
       try await api.confirm(proposal)
       attempt = nil
-      notice = success
-      if review.decision != .edit { items?.removeAll { $0.code == review.code } }
+      notice = success.isEmpty ? nil : success
+      if review.decision != .edit {
+        held = review.code
+        if !holding { release() }
+      }
       return .done
     } catch APIClient.APIError.conflict {
       attempt = nil

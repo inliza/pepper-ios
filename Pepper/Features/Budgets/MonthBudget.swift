@@ -41,7 +41,7 @@ struct MonthBudget: Decodable, Sendable {
     let category_id: String?
     let category, currency: String
     var limit: Amount?
-    let spent: Amount
+    var spent: Amount
     var remaining: Amount?
     var id: String { (category_id ?? "") + currency }
     var isOver: Bool { (remaining?.value ?? 0) < 0 }
@@ -239,6 +239,18 @@ extension DashboardRepository {
     static func remove(_ category: String, currency: String) -> MonthBudget? {
       update(category, currency, nil)
       return current
+    }
+    static func record(_ alert: BankAlert) {
+      guard var budget = current, !alert.isIncome, let amount = alert.draft.amount?.value,
+        let i = budget.categories.firstIndex(where: {
+          $0.category_id == alert.draft.category_id && $0.currency == alert.draft.currency
+        })
+      else { return }
+      budget.categories[i].spent = Amount(value: budget.categories[i].spent.value + amount)
+      budget.categories[i].remaining = budget.categories[i].remaining.map {
+        Amount(value: $0.value - amount)
+      }
+      current = budget
     }
     private static func update(_ category: String, _ currency: String, _ limit: Decimal?) {
       guard var budget = current,

@@ -91,7 +91,7 @@ struct FreeCard: View {
       }.joined(separator: " y ")).font(.footnote).monospacedDigit()
       if let code = data.foreignCurrency, let rate = data.rate(code) {
         Button(action: editRate) {
-          Label(rate.text + " · " + LocalDay.text(rate.updated_at).lowercased(), systemImage: "pencil")
+          Label(rate.text + " · " + rate.origin, systemImage: "pencil")
             .font(.footnote).frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("homeRate")
           .accessibilityHint("Cambia la tasa con la que se estima tu total")
@@ -138,6 +138,7 @@ struct HomeInboxCard: View {
   let model: DashboardModel
   @State private var inbox: InboxModel
   @State private var reviewing: BankAlert?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(alerts: Alerts, model: DashboardModel) {
     self.alerts = alerts
@@ -187,9 +188,14 @@ struct HomeInboxCard: View {
       }
     }
     .sheet(item: $reviewing) { alert in
-      AlertReviewSheet(alert: alert, model: inbox) {
+      AlertReviewSheet(alert: alert, model: inbox, dashboard: model) { next in
         reviewing = nil
-        Task { await model.reload() }
+        Task {
+          // The card changes once it can be seen.
+          try? await Task.sleep(for: .milliseconds(350))
+          guard let next else { return await model.reload() }
+          withAnimation(reduceMotion ? nil : .snappy) { model.show(next) }
+        }
       }
     }
     .hidePotts(reviewing != nil)

@@ -151,7 +151,10 @@ private struct MovementsFeed: View {
       options: [
         AddOption(choice: Entry.expense, title: "Gasto", symbol: "minus"),
         AddOption(choice: Entry.income, title: "Ingreso", symbol: "arrow.down"),
-      ], phrase: "Gasté RD$850 en comida", ask: ask, choose: { entry = $0 }
+      ], phrase: "Gasté RD$850 en comida", ask: ask, choose: {
+        if $0 == .expense { model.expenseForm = ExpenseForm() }
+        entry = $0
+      }
     )
     .sheet(item: $entry) { item in
       switch item {

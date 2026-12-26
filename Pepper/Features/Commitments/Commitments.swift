@@ -256,6 +256,7 @@ private struct CommitmentPaymentSheet: View {
   @State private var error: String?
   @State private var inbox: InboxModel
   @State private var chosen: String?
+  @State private var move: MoneyMove?
   @Environment(\.dismiss) private var dismiss
 
   init(
@@ -282,9 +283,17 @@ private struct CommitmentPaymentSheet: View {
   }
 
   var body: some View {
+    if let move {
+      MoneyMovedSheet(move: move, model: model) { model.settle($0, after: dismiss) }
+    } else {
+      form
+    }
+  }
+
+  private var form: some View {
     let notices = notices
     let art = LinkArt.concept(bill.description, category: bill.kindOfConcept)
-    PepperSheet(
+    return PepperSheet(
       title: bill.description, saving: saving || inbox.saving, message: error ?? inbox.error,
       menu: options
     ) {
@@ -439,13 +448,10 @@ private struct CommitmentPaymentSheet: View {
   /// Accepting the notice records the payment, so the money is counted once.
   private func accept(_ notice: BankAlert) async {
     guard let link = notice.link(to: bill.link) else { return }
-    let paid = notice.draft.amount?.value ?? 0
     error = nil
-    switch await inbox.resolve(.accept(notice, link: link.ref), success: "") {
+    switch await inbox.resolve(.accept(notice, link: link.ref), holding: true) {
     case .done:
-      saved(nil, link.settles ? 0 : link.amount.value - paid)
-      dismiss()
-      await model.reload()
+      move = MoneyMove(notice, link: link, data: model.data)
     case .changed:
       chosen = nil
       await inbox.load()

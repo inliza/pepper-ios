@@ -27,7 +27,10 @@ struct ExpenseScreen: View {
       LazyVStack(alignment: .leading, spacing: 20) {
         MovementsHeader(
           filter: $filter, label: "Registrar gasto", disabled: model.data == nil,
-          add: { adding = true })
+          add: {
+            model.expenseForm = ExpenseForm()
+            adding = true
+          })
         if let data = model.data {
           if let activity = data.monthActivity {
             dashboard(data, activity: activity)

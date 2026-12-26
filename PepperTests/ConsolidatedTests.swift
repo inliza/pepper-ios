@@ -24,6 +24,19 @@ final class ConsolidatedTests: XCTestCase {
     XCTAssertEqual(data.estimate("USD", rate: Decimal(string: "60.25")!)?.text("DOP"), "RD$2,506.35")
   }
 
+  func testKnowsWhenTheRateIsTheCentralBanks() throws {
+    let bank = try data(
+      #"{"available_balance":"2506.35","rates":[{"currency":"USD","rate":"60.25","updated_at":"2026-12-24T16:00:00.000Z","source":"bcrd"}],"missing":[],"reference":[{"currency":"USD","rate":"60.25","rate_date":"2026-12-24"}]}"#)
+    XCTAssertEqual(bank.rate("USD")?.official, true)
+    XCTAssertEqual(bank.rate("USD")?.origin.hasPrefix("Banco Central, 24"), true)
+    XCTAssertEqual(bank.reference("USD")?.rate.text("DOP"), "RD$60.25")
+    let own = try data(
+      #"{"available_balance":"2500.10","rates":[{"currency":"USD","rate":"60","updated_at":"2026-12-24T16:00:00.000Z","source":"user"}],"missing":[],"reference":[]}"#)
+    XCTAssertEqual(own.rate("USD")?.official, false)
+    XCTAssertEqual(own.rate("USD")?.origin.contains("Banco"), false)
+    XCTAssertNil(own.reference("USD"))
+  }
+
   func testWithoutRateThereIsNoTotal() throws {
     let data = try data(#"{"available_balance":null,"rates":[],"missing":["USD"]}"#)
     XCTAssertNil(data.consolidated?.available_balance)

@@ -16,6 +16,7 @@ struct InboxView: View {
   @State private var filter = "pending"
   @State private var sheet: Sheet?
   @State private var discarding: BankAlert?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(dashboard: DashboardModel) {
     self.dashboard = dashboard
@@ -64,12 +65,13 @@ struct InboxView: View {
     .sheet(item: $sheet) { item in
       switch item {
       case .review(let alert, let link):
-        AlertReviewSheet(alert: alert, model: model, link: link, finished: finish)
+        AlertReviewSheet(
+          alert: alert, model: model, dashboard: dashboard, link: link, finished: finish)
       case .edit(let alert):
         AlertEditSheet(
           alert: alert, bank: bank(alert), model: model, data: dashboard.data,
           repository: dashboard.repository,
-          completed: { link in await proceed(alert.code, link) }, finished: finish)
+          completed: { link in await proceed(alert.code, link) }, finished: { finish() })
       }
     }
     .confirmationDialog(
@@ -89,13 +91,17 @@ struct InboxView: View {
       Button("Reintentar") { Task { await model.load() } }.frame(minHeight: 44)
     } else if let items = model.items {
       if items.isEmpty {
+        if filter == "pending" {
+          PoppsFace(size: 84).frame(maxWidth: .infinity).padding(.top, 24)
+        }
         Text(filter == "pending" ? "Todo revisado. No tienes avisos pendientes."
           : "Sin avisos en esta sección.")
-          .foregroundStyle(Color.welcomeCaption).padding(.vertical, 20)
+          .foregroundStyle(Color.welcomeCaption).multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity).padding(.vertical, 20)
         if filter == "pending" {
           NavigationLink("Recibir avisos por correo") {
             MailForwardingView(api: dashboard.repository)
-          }.font(.headline).foregroundStyle(Color.pepper).frame(minHeight: 44)
+          }.font(.headline).foregroundStyle(Color.pepper).frame(maxWidth: .infinity, minHeight: 44)
         }
       }
       ForEach(items) { alert in
@@ -135,9 +141,17 @@ struct InboxView: View {
     open(.review(alert, link))
   }
   /// The notice was resolved or is out of date, so its sheet no longer applies.
-  private func finish() {
+  private func finish(_ next: Dashboard? = nil) {
     sheet = nil
-    Task { await refresh() }
+    Task {
+      // The list changes once it can be seen.
+      try? await Task.sleep(for: .milliseconds(350))
+      withAnimation(reduceMotion ? nil : .snappy) {
+        model.release()
+        if let next { dashboard.show(next) }
+      }
+      if next == nil { await refresh() } else { await model.load() }
+    }
   }
   private func refresh() async {
     async let list: Void = model.load()

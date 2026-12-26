@@ -137,6 +137,19 @@ extension DashboardRepository {
       method: "PATCH")
   }
 
+  func addCurrency(_ currency: String, to card: Wallet, limit: String, debt: String) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.add(currency, to: card, limit: limit, debt: debt) { return }
+    #endif
+    do {
+      try await save(
+        "accounts/" + card.id + "/currencies",
+        body: ["currency": currency, "credit_limit": limit, "debt": debt], method: "POST")
+    } catch APIClient.APIError.conflict {
+      // An earlier attempt was stored even though its response was lost.
+    }
+  }
+
   func setCardDates(_ dates: CardDates, replacing: Bool) async throws {
     #if DEBUG && targetEnvironment(simulator)
       if await DemoProducts.dates(dates) { return }
@@ -318,6 +331,42 @@ struct CardLimitSheet: View {
   }
 }
 
+/// Another debt and limit in the same card.
+struct CardCurrencySheet: View {
+  let model: DashboardModel
+  let card: Wallet
+  let currency: String
+  let saved: (String) -> Void
+  @State private var limit = ""
+  @State private var debt = ""
+
+  private var name: String { ProductDetail.named(currency).lowercased() }
+  private var valid: (limit: String, debt: String)? {
+    guard let limit = ProductDraft.decimal(limit, positive: true),
+      let debt = debt.isEmpty ? "0" : ProductDraft.decimal(debt)
+    else { return nil }
+    return (limit, debt)
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Agregar " + name, action: "Agregar " + name, valid: valid != nil,
+      save: {
+        guard let valid else { return }
+        try await model.repository.addCurrency(currency, to: card, limit: valid.limit, debt: valid.debt)
+      },
+      saved: { saved("Tu tarjeta ya tiene " + name + ".") }, model: model
+    ) {
+      PepperAmount(label: "Límite en " + name, currency: currency, amount: $limit)
+        .padding(.bottom, 12)
+      PepperRow(label: "Lo que debes hoy") {
+        PepperNumericField(text: $debt, title: "Lo que debes en " + name, placeholder: "0")
+      }
+      SheetNote(card.name + " sigue siendo una sola tarjeta, con el mismo corte y pago. Lo que debes no se registra como gasto.")
+    }
+  }
+}
+
 struct CardDatesSheet: View {
   private enum Rule: String, CaseIterable, Identifiable {
     case day = "Un día fijo"
@@ -482,12 +531,29 @@ struct CardPaymentSheet: View {
         if let limit { row["credit_limit"] = limit }
       }
     }
+    static func record(_ alert: BankAlert) {
+      guard let amount = alert.draft.amount?.value,
+        let account = wallets.first(where: {
+          $0.id == alert.draft.account_id && $0.currency == alert.draft.currency
+        })
+      else { return }
+      _ = add(alert.isIncome ? amount : -amount, to: account)
+    }
     static func correct(_ correction: BalanceCorrection) -> Bool {
       let delta = correction.difference ?? 0
       return add(correction.debt ? -delta : delta, to: correction.account)
     }
     static func limit(_ card: Wallet, to limit: String) -> Bool {
       add((Decimal(string: limit) ?? 0) - (card.credit_limit?.value ?? 0), to: card, limit: limit)
+    }
+    static func add(_ currency: String, to card: Wallet, limit: String, debt: String) -> Bool {
+      guard active, var row = rows.first(where: { $0["id"] as? String == card.id }) else { return false }
+      let left = (Decimal(string: limit) ?? 0) - (Decimal(string: debt) ?? 0)
+      row["currency"] = currency
+      row["credit_limit"] = limit
+      row["balance"] = NSDecimalNumber(decimal: left).stringValue
+      rows.append(row)
+      return true
     }
     static func dates(_ next: CardDates) -> Bool {
       guard active else { return false }

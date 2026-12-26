@@ -158,6 +158,45 @@ final class ProductsUITests: XCTestCase {
     XCTAssertTrue(option("Marcar como pagada", app).waitForNonExistence(timeout: 5))
   }
 
+  @MainActor func testCardWithPesosAndDollars() {
+    let app = launch()
+    app.menu.buttons["Productos"].firstMatch.tap()
+    let card = app.buttons["product-cardDOP"]
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    card.tap()
+    waitFor("productAmount", "5,000", app)
+    open("Agregar dólares", app)
+    XCTAssertFalse(app.buttons["Agregar dólares"].firstMatch.isEnabled)
+    write("2000", in: "Límite en dólares", app)
+    write("150", in: "Lo que debes en dólares", app)
+    shot("Agregar dólares", app)
+    save("Agregar dólares", app)
+    XCTAssertTrue(app.staticTexts["Tu tarjeta ya tiene dólares."].waitForExistence(timeout: 5))
+    waitFor("productAmount", "5,000", app)
+    waitFor("productAmountUSD", "150", app)
+    waitFor("productDetailUSD", "1,850", app)
+    XCTAssertFalse(option("Agregar dólares", app).exists)
+    shot("Tarjeta en dos monedas", app)
+
+    // What is done in one currency asks which one.
+    open("Corregir lo que debes", app)
+    let dollars = option("Dólares", app)
+    XCTAssertTrue(dollars.waitForExistence(timeout: 5))
+    shot("Elegir moneda", app)
+    dollars.tap()
+    write("175", in: "Lo que debes hoy", app)
+    save("Guardar", app)
+    waitFor("productAmountUSD", "175", app)
+    waitFor("productAmount", "5,000", app)
+
+    // One product in the list, with both debts.
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(card.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["product-cardUSD"].exists)
+    XCTAssertTrue(card.label.contains("5,000") && card.label.contains("175"), card.label)
+    shot("Productos con dos monedas", app)
+  }
+
   @MainActor func testAccountAndLoanOptions() {
     let app = launch()
     app.menu.buttons["Productos"].firstMatch.tap()
