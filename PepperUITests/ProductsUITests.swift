@@ -233,7 +233,7 @@ final class ProductsUITests: XCTestCase {
     let app = launch()
     let tabs = app.menu
     for (tab, add, choice, title) in [
-      ("Inicio", "Agregar", "Gasto fijo", nil as String?),
+      ("Inicio", "Agregar", "Gasto recurrente", nil as String?),
       ("Presupuesto", "Agregar al presupuesto", "Préstamo", "Agregar préstamo"),
       ("Movimientos", "Registrar", "Ingreso", nil),
       ("Productos", "Agregar producto", "Tarjeta de crédito", "Agregar tarjeta"),

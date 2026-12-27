@@ -413,13 +413,36 @@ final class InboxUITests: XCTestCase {
     capture(app, "Comercio y concepto")
     app.buttons["Continuar"].tap()
     XCTAssertTrue(app.buttons["Confirmar gasto"].waitForExistence(timeout: 8))
-    XCTAssertTrue(app.staticTexts["Desayuno"].exists)
-    XCTAssertTrue(app.staticTexts["Comercio Ejemplo 1"].exists)
+    XCTAssertEqual(app.textFields["conceptField"].value as? String, "Desayuno")
+    XCTAssertTrue(app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS 'Comercio Ejemplo 1'")).firstMatch.exists)
     Thread.sleep(forTimeInterval: 1)
     capture(app, "Revisar con concepto")
     app.buttons["Cerrar"].firstMatch.tap()
     XCTAssertTrue(card.staticTexts["Desayuno"].waitForExistence(timeout: 5))
     capture(app, "Bandeja con concepto")
+  }
+
+  @MainActor func testConceptIsWrittenWhileReviewing() {
+    let app = launchWithLinks()
+    openInbox(app, "Bandeja, 3 por revisar")
+    let review = app.otherElements["alert-BBBBBBB3"].buttons["Revisar"]
+    for _ in 0..<4 where !review.isHittable { app.swipeUp() }
+    review.tap()
+    let concept = app.textFields["conceptField"]
+    XCTAssertTrue(concept.waitForExistence(timeout: 5))
+    Thread.sleep(forTimeInterval: 1)
+    capture(app, "Concepto vacío")
+    concept.tap()
+    concept.typeText("Sofá de la sala")
+    Thread.sleep(forTimeInterval: 1)
+    capture(app, "Concepto escribiendo")
+    concept.typeText("\n")
+    Thread.sleep(forTimeInterval: 1)
+    capture(app, "Concepto escrito")
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado"].waitForExistence(timeout: 5))
+    finish(app, "Gasto registrado")
   }
 
   @MainActor func testLastNoticeClearsTheMenu() {

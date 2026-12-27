@@ -74,7 +74,7 @@ struct HomeView: View {
           AddOption(choice: Choice.add(.expense), title: "Gasto", symbol: "minus"),
           AddOption(choice: .add(.income), title: "Ingreso", symbol: "arrow.down"),
           AddOption(choice: .product, title: "Cuenta o tarjeta", symbol: "creditcard"),
-          AddOption(choice: .add(.bill), title: "Gasto fijo", detail: "Se repite cada mes", symbol: "repeat"),
+          AddOption(choice: .add(.bill), title: "Gasto recurrente", detail: "Se repite cada mes", symbol: "repeat"),
         ], phrase: "Gasté RD$850 en comida", ask: ask
       ) { choice in
         switch choice {

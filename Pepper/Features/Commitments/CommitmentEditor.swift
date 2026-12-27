@@ -9,7 +9,7 @@ struct CommitmentDraft {
   var date = Date.now
   var end: Date?
   var savings = false
-  var type = "fixed"
+  var subscription = false
   var variable = false
   var categoryID = ""
 
@@ -37,7 +37,7 @@ struct CommitmentDraft {
       body["ends_on"] = ProductDraft.day(end)
     }
     if !savings {
-      body["expense_type"] = type
+      body["expense_type"] = subscription ? "subscription" : "fixed"
       body["amount_type"] = variable ? "variable" : "fixed"
       if !categoryID.isEmpty { body["category_id"] = categoryID }
     }
@@ -108,7 +108,7 @@ struct CommitmentEditor: View {
   private var payload: [String: String]? { draft.payload(requestID: requestID) }
 
   private var title: String {
-    draft.savings ? "Agregar ahorro" : draft.cadence == nil ? "Agregar pago" : "Agregar gasto fijo"
+    draft.savings ? "Agregar ahorro" : draft.cadence == nil ? "Agregar pago" : "Agregar gasto recurrente"
   }
 
   var body: some View {
@@ -175,19 +175,14 @@ struct CommitmentEditor: View {
 
   @ViewBuilder private var recurringFields: some View {
     if !draft.savings {
-      PepperRow(label: "Tipo") {
-        Picker("Tipo", selection: $draft.type) {
-          Text("Gasto fijo").tag("fixed")
-          Text("Servicio").tag("utility")
-          Text("Suscripción").tag("subscription")
-        }.labelsHidden()
-      }
       if !categories.isEmpty {
         PepperRow(label: "Categoría") {
           ExpenseCategoryPicker(categories: categories, selection: $draft.categoryID)
         }
       }
       Toggle("El monto cambia en cada factura", isOn: $draft.variable).frame(minHeight: 52)
+      Divider()
+      Toggle("Es una suscripción", isOn: $draft.subscription).frame(minHeight: 52)
       Divider()
     }
     Toggle(

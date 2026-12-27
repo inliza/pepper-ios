@@ -7,6 +7,8 @@ struct PottsThread: Decodable, Identifiable, Sendable {
 }
 struct PottsTurn: Decodable, Sendable {
   let message, answer: String
+  /// Only in the last turn that shows it, with its current state.
+  let proposal: PottsDecision?
 }
 struct PottsDecision: Decodable, Sendable {
   let proposal_id: UUID
@@ -81,6 +83,23 @@ protocol PottsAPI: Sendable {
   func decide(_ id: UUID, confirm: Bool) async throws -> PottsDecision
 }
 extension DashboardRepository: PottsAPI {
+  func conversations() async throws -> [PottsThread] {
+    if let demo: [PottsThread] = try demoChat("PEPPER_CHAT_THREADS") { return demo }
+    return try await read("agent/conversations")
+  }
+  func conversation(_ id: UUID) async throws -> [PottsTurn] {
+    if let demo: [PottsTurn] = try demoChat("PEPPER_CHAT_TURNS") { return demo }
+    return try await read("agent/conversations/" + id.uuidString.lowercased())
+  }
+  private func demoChat<T: Decodable>(_ key: String) throws -> T? {
+    #if DEBUG && targetEnvironment(simulator)
+      let process = ProcessInfo.processInfo
+      if process.arguments.contains("-PepperDemoUITest"), let json = process.environment[key] {
+        return try JSONDecoder().decode(T.self, from: Data(json.utf8))
+      }
+    #endif
+    return nil
+  }
   func ask(_ message: String, in thread: UUID?) async throws -> PottsReply {
     #if DEBUG && targetEnvironment(simulator)
       if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest"),
@@ -143,6 +162,13 @@ extension DashboardRepository: PottsAPI {
     draft = ""
     error = nil
   }
+  /// Continues a saved conversation. What was pending can still be confirmed.
+  func resume(_ id: UUID, _ saved: [PottsTurn]) {
+    thread = id
+    draft = ""
+    error = nil
+    turns = saved.map { Exchange(message: $0.message, answer: $0.answer, proposal: $0.proposal) }
+  }
   func send(_ api: any PottsAPI, selected: Wallet? = nil) async {
     guard !busy else { return }
     if let selected {
@@ -172,6 +198,10 @@ extension DashboardRepository: PottsAPI {
       let proposal = result.proposal
       turns[turns.count - 1].answer = ([result.answer] + result.details).joined(separator: "\n\n")
       if let proposal, proposal.proposal_id == result.proposal_id {
+        // The same one again: only the newest message keeps the buttons.
+        for i in turns.indices where turns[i].proposal?.proposal_id == proposal.proposal_id {
+          turns[i].proposal = nil
+        }
         turns[turns.count - 1].proposal = proposal
       }
     } catch {
@@ -433,7 +463,7 @@ struct PottsView: View {
       }.task {
         threads = nil
         historyError = false
-        do { threads = try await dashboard.repository.read("agent/conversations") } catch {
+        do { threads = try await dashboard.repository.conversations() } catch {
           historyError = true
         }
       }
@@ -446,12 +476,7 @@ struct PottsView: View {
     Task {
       defer { chat.busy = false }
       do {
-        let turns: [PottsTurn] = try await dashboard.repository.read(
-          "agent/conversations/" + id.uuidString.lowercased())
-        chat.thread = id
-        chat.draft = ""
-        chat.error = nil
-        chat.turns = turns.map { PottsChat.Exchange(message: $0.message, answer: $0.answer) }
+        chat.resume(id, try await dashboard.repository.conversation(id))
         history = false
       } catch { historyError = true }
     }

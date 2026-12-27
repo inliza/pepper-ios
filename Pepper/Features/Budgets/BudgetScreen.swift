@@ -63,7 +63,7 @@ struct BudgetScreen: View {
       "Agregar al presupuesto", isPresented: $choosing,
       options: [
         AddOption(choice: BudgetSheet.newLimit, title: "Categoría", detail: "Con su límite del mes", symbol: "tag"),
-        AddOption(choice: .expense, title: "Gasto fijo", detail: "Se repite cada mes", symbol: "repeat"),
+        AddOption(choice: .expense, title: "Gasto recurrente", detail: "Se repite cada mes", symbol: "repeat"),
         AddOption(choice: .saving, title: "Ahorro", detail: "Lo que apartas cada mes", symbol: "banknote"),
         AddOption(choice: .loan, title: "Préstamo", detail: "Con su cuota", symbol: "doc.text"),
       ], phrase: "Pon un límite de RD$5,000 a Salidas", ask: ask, choose: { sheet = $0 }
@@ -113,7 +113,7 @@ struct BudgetGroupScreen: View {
         pepper("¿Cuánto gasté este mes?")
       }
     case .fixed:
-      option("Agregar gasto fijo", "Se repite cada mes", "plus") { sheet = .expense }
+      option("Agregar gasto recurrente", "Se repite cada mes", "plus") { sheet = .expense }
       option("Gastos recurrentes", "Cambia el monto, la fecha o detenlos", "repeat") {
         sheet = .recurring
       }
@@ -445,7 +445,7 @@ private struct BudgetGroupSection: View {
     }
     if rows.isEmpty {
       StepRow(
-        title: group == .fixed ? "Gastos fijos" : group == .debts ? "Préstamos" : "Un ahorro",
+        title: group == .fixed ? "Gastos recurrentes" : group == .debts ? "Préstamos" : "Un ahorro",
         detail: group == .fixed ? "Lo que pagas cada mes" : group == .debts ? "Con su cuota del mes"
           : "Lo que apartas cada mes",
         action: "Agregar", quiet: group == .savings ? .pepperSandStrong : .pepperMintStrong,

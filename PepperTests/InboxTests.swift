@@ -121,6 +121,13 @@ final class InboxTests: XCTestCase {
       try json(AlertReview.accept(income())),
       ["code": "ABCD1234", "version": 2, "decision": "accept", "personal": true])
     XCTAssertEqual(
+      try json(AlertReview.accept(alert(), concept: AlertDraft.concept(" Regalo ", from: nil))),
+      ["code": "ABCD1234", "version": 2, "decision": "accept", "changes": ["concept": "Regalo"]])
+    XCTAssertEqual(AlertDraft.concept("Regalo ", from: "Regalo"), .keep)
+    XCTAssertEqual(AlertDraft.concept(" ", from: "Regalo"), .clear)
+    XCTAssertEqual(AlertDraft.concept("", from: nil), .keep)
+    XCTAssertFalse(AlertDraft.accepts(concept: "Cuenta 123456789"))
+    XCTAssertEqual(
       try json(AlertReview.discard(alert())),
       ["code": "ABCD1234", "version": 2, "decision": "discard"])
   }

@@ -8,6 +8,7 @@ struct AlertReviewSheet: View {
   let finished: (Dashboard?) -> Void
   @State private var confirmDistinct = false
   @State private var chosen: String?
+  @State private var concept: String
   @State private var move: MoneyMove?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,12 +21,29 @@ struct AlertReviewSheet: View {
     self.model = model
     self.dashboard = dashboard
     self.finished = finished
+    _concept = State(initialValue: alert.draft.concept ?? "")
     _chosen = State(initialValue: link.flatMap { ref in alert.links?.first { $0.ref == ref }?.key })
   }
 
   private var noun: String { alert.isIncome ? "ingreso" : "gasto" }
   private var links: [NoticeLink] { alert.links ?? [] }
   private var link: NoticeLink? { links.first { $0.key == chosen } }
+  private var words: AlertChanges.Field { AlertDraft.concept(concept, from: alert.draft.concept) }
+  /// The notice with the concept as it is being written.
+  private var named: BankAlert {
+    var copy = alert
+    switch words {
+    case .keep: break
+    case .clear: copy.draft.concept = nil
+    case .set(let text): copy.draft.concept = text
+    }
+    return copy
+  }
+  /// Without a merchant, the concept is its only name.
+  private var nameless: Bool { named.draft.concept == nil && alert.draft.description == nil }
+  private var wordsProblem: String? {
+    nameless ? "Escribe un concepto." : AlertDraft.accepts(concept: concept) ? nil : AlertDraft.wordsRule
+  }
 
   var body: some View {
     if let move {
@@ -36,15 +54,20 @@ struct AlertReviewSheet: View {
   }
 
   private var review: some View {
+    ScrollViewReader { page in sheet(page) }
+  }
+
+  private func sheet(_ page: ScrollViewProxy) -> some View {
     PepperSheet(
       title: alert.hasMatches ? "Comparar movimientos" : "Revisar aviso",
       action: alert.hasMatches ? "Es el mismo · Descartar aviso" : "Confirmar " + noun,
-      saving: model.saving, message: model.error,
+      saving: model.saving, disabled: !alert.hasMatches && wordsProblem != nil,
+      message: wordsProblem ?? model.error,
       submit: { Task { await (alert.hasMatches ? discard() : accept()) } },
       note: alert.isIncome && !alert.hasMatches ? BankAlert.ownMoney : nil
     ) {
       LinkHero(
-        art: alert.isIncome ? .coin : .concept(alert.title, category: alert.draft.description),
+        art: alert.isIncome ? .coin : .concept(named.title, category: alert.draft.description),
         from: .notice, to: link.map(alert.art))
       if let amount = alert.draft.amount, let currency = alert.draft.currency {
         LinkFigure(caption: caption, amount: amount, currency: currency).padding(.bottom, 14)
@@ -53,15 +76,23 @@ struct AlertReviewSheet: View {
         .padding(.bottom, 14)
       VStack(spacing: 8) {
         alert.accountFact(alert.isIncome ? "Entró en" : "Pagado con")
-        BudgetLine().padding(.leading, 49)
-        LinkFact(
-          tile: ConceptArt.initial(alert.party.name) ?? "·", label: alert.party.label,
-          text: alert.party.name)
-        if let concept = alert.draft.concept, alert.draft.description != nil {
+        if alert.draft.description != nil {
           BudgetLine().padding(.leading, 49)
-          LinkFact(tile: ConceptArt.initial(concept) ?? "·", label: "Concepto", text: concept)
+          LinkFact(
+            tile: ConceptArt.initial(alert.party.name) ?? "·", label: alert.party.label,
+            text: alert.party.name)
         }
-      }.pepperCard()
+        BudgetLine().padding(.leading, 49)
+        ConceptFact(concept: $concept, required: alert.draft.description == nil) {
+          // Once the keyboard is up, the whole card stays over the button.
+          Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+              page.scrollTo("facts", anchor: .bottom)
+            }
+          }
+        }
+      }.pepperCard().id("facts")
       if alert.hasMatches { matches }
       LinkRow(
         options: options, title: alert.isIncome ? "Asociar a un cobro" : "Asociar a un pago",
@@ -70,7 +101,7 @@ struct AlertReviewSheet: View {
       if alert.hasMatches {
         Button(alert.isIncome ? "Es otro ingreso propio" : "Es otro gasto") {
           confirmDistinct = true
-        }.font(.headline).foregroundStyle(Color.pepper).frame(maxWidth: .infinity, minHeight: 50)
+        }.disabled(wordsProblem != nil).font(.headline).foregroundStyle(Color.pepper).frame(maxWidth: .infinity, minHeight: 50)
       }
     }
     .confirmationDialog(
@@ -125,10 +156,11 @@ struct AlertReviewSheet: View {
   }
 
   private func accept() async {
-    let link = link
-    switch await model.resolve(.accept(alert, link: link?.ref), holding: true) {
+    let (link, named) = (link, named)
+    let review = AlertReview.accept(alert, link: link?.ref, concept: words)
+    switch await model.resolve(review, holding: true) {
     case .done:
-      let result = MoneyMove(alert, link: link, data: dashboard.data)
+      let result = MoneyMove(named, link: link, data: dashboard.data)
       guard let result else { return finished(nil) }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { move = result }
     case .changed: finished(nil)

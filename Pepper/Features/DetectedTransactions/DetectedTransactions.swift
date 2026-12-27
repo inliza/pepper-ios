@@ -30,7 +30,7 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   let code, bank, status: String
   let version: Int
   let extraction: String?
-  let draft: Draft
+  var draft: Draft
   let account: Account?
   let missing: [String]
   let pending_matches: [PendingMatch]
@@ -142,9 +142,13 @@ struct AlertReview: Encodable, Equatable, Sendable {
   /// The expected deposit or bill that it pays.
   var link: NoticeLink.Ref?
 
-  static func accept(_ alert: BankAlert, link: NoticeLink.Ref? = nil) -> AlertReview {
+  /// `concept` is what the user wrote while reviewing it. Nothing else changes in that step.
+  static func accept(
+    _ alert: BankAlert, link: NoticeLink.Ref? = nil, concept: AlertChanges.Field = .keep
+  ) -> AlertReview {
     AlertReview(
       code: alert.code, version: alert.version, decision: .accept,
+      changes: concept == .keep ? nil : AlertChanges(concept: concept),
       distinct: alert.hasMatches ? true : nil, personal: alert.isIncome ? true : nil, link: link)
   }
   static func discard(_ alert: BankAlert) -> AlertReview {
@@ -248,7 +252,8 @@ extension DashboardRepository: InboxAPI {
     }
     func confirm(_ id: UUID) async {
       guard let review = reviews.removeValue(forKey: id) else { return }
-      if review.decision == .edit { return edit(review) }
+      if review.changes != nil { edit(review) }
+      if review.decision == .edit { return }
       moved[review.code] = review.decision == .accept ? "accepted" : "discarded"
       if review.decision == .accept, let alert = items.first(where: { $0.code == review.code }) {
         await DemoProducts.record(alert)

@@ -5,7 +5,13 @@ struct RecurringExpenseRule: Decodable, Identifiable, Sendable {
   let amount: Amount
   let next_due_date, ends_on, stopped_at, effective_on: String?
   let purpose, amount_type: String
+  let expense_type, category_id: String?
 
+  var isSubscription: Bool { expense_type == "subscription" }
+  /// What to send when that changes. An older "utility" stays unless it becomes a subscription.
+  func type(subscription: Bool) -> String? {
+    subscription == isSubscription ? nil : subscription ? "subscription" : "fixed"
+  }
   var cadence: String { ExpenseCadence(rawValue: frequency)?.label ?? frequency }
 }
 
@@ -46,7 +52,7 @@ struct RecurringExpenses: View {
               } label: {
                 VStack(alignment: .leading, spacing: 5) {
                   LabeledContent(rule.description, value: rule.amount.text(rule.currency))
-                  Text(rule.cadence + (rule.next_due_date.map { " · Próximo " + LocalDay.text($0) } ?? ""))
+                  Text((rule.isSubscription ? "Suscripción · " : "") + rule.cadence + (rule.next_due_date.map { " · Próximo " + LocalDay.text($0) } ?? ""))
                     .font(.footnote).foregroundStyle(Color.welcomeCaption)
                   if let date = rule.effective_on, date > ProductDraft.day(.now) {
                     Text("Cambio desde " + LocalDay.text(date)).font(.footnote).foregroundStyle(Color.pepper)
@@ -155,10 +161,13 @@ private struct ExpenseTermsPatch: Encodable, Sendable {
   let effective_on: String
   let description, amount, frequency: String?
   let changingEnd: Bool
-  let amount_type, next_due_date, ends_on: String?
+  let amount_type, expense_type, next_due_date, ends_on: String?
+  /// Empty removes the category.
+  let category: String?
 
   private enum CodingKeys: String, CodingKey {
-    case description, amount, frequency, amount_type, next_due_date, ends_on, effective_on
+    case description, amount, frequency, amount_type, expense_type, category_id, next_due_date
+    case ends_on, effective_on
   }
   func encode(to encoder: Encoder) throws {
     var body = encoder.container(keyedBy: CodingKeys.self)
@@ -167,6 +176,8 @@ private struct ExpenseTermsPatch: Encodable, Sendable {
     try body.encodeIfPresent(frequency, forKey: .frequency)
     try body.encode(effective_on, forKey: .effective_on)
     try body.encodeIfPresent(amount_type, forKey: .amount_type)
+    try body.encodeIfPresent(expense_type, forKey: .expense_type)
+    if let category { try body.encode(category.isEmpty ? nil : category, forKey: .category_id) }
     try body.encodeIfPresent(next_due_date, forKey: .next_due_date)
     if changingEnd { try body.encode(ends_on, forKey: .ends_on) }
   }
@@ -180,6 +191,9 @@ struct RecurringExpenseEditor: View {
   @State private var amount: String
   @State private var cadence: ExpenseCadence
   @State private var variable: Bool
+  @State private var subscription: Bool
+  @State private var categoryID: String
+  @State private var categories: [ExpenseCategory] = []
   @State private var changeDate = false
   @State private var next: Date
   @State private var effective: Date
@@ -197,6 +211,8 @@ struct RecurringExpenseEditor: View {
     _amount = State(initialValue: NSDecimalNumber(decimal: rule.amount.value).stringValue)
     _cadence = State(initialValue: ExpenseCadence(rawValue: rule.frequency) ?? .monthly)
     _variable = State(initialValue: rule.amount_type == "variable")
+    _subscription = State(initialValue: rule.isSubscription)
+    _categoryID = State(initialValue: rule.category_id ?? "")
     let start = rule.effective_on.flatMap { PottsDecision.date($0 + "T12:00:00-04:00") } ?? .now
     let effective = max(start, .now)
     let next = rule.next_due_date.flatMap { PottsDecision.date($0 + "T12:00:00-04:00") } ?? effective
@@ -223,13 +239,16 @@ struct RecurringExpenseEditor: View {
     let changedFrequency = cadence.rawValue != rule.frequency ? cadence.rawValue : nil
     let type = variable ? "variable" : "fixed"
     let changedType = rule.purpose != "savings" && type != rule.amount_type ? type : nil
+    let changedKind = rule.purpose != "savings" ? rule.type(subscription: subscription) : nil
+    let changedCategory = categoryID != rule.category_id ?? "" ? categoryID : nil
     let changeEnd = rule.ends_on != ending
     guard changedDescription != nil || changedAmount != nil || changedFrequency != nil ||
-      changedType != nil || newDate != nil || changeEnd
+      changedType != nil || changedKind != nil || changedCategory != nil || newDate != nil || changeEnd
     else { return nil }
     return ExpenseTermsPatch(effective_on: date, description: changedDescription,
       amount: changedAmount, frequency: changedFrequency, changingEnd: changeEnd,
-      amount_type: changedType, next_due_date: newDate, ends_on: ending)
+      amount_type: changedType, expense_type: changedKind, next_due_date: newDate, ends_on: ending,
+      category: changedCategory)
   }
 
   var body: some View {
@@ -237,16 +256,26 @@ struct RecurringExpenseEditor: View {
       disabled: patch == nil, message: error, submit: { Task { await save() } }
     ) {
       Text("Actualiza los pagos previstos. Los pagos registrados y las facturas confirmadas se conservan.")
-        .font(.subheadline).foregroundStyle(Color.welcomeCaption).padding(.bottom, 10)
+        .font(.subheadline).foregroundStyle(Color.welcomeCaption)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
       PepperAmount(label: variable ? "Monto base estimado" : "Monto por pago", currency: rule.currency,
         amount: $amount).padding(.bottom, 12)
       PepperRow(label: "Concepto") { TextField("Gasto recurrente", text: $description) }
       if rule.purpose != "savings" {
-        Toggle("Monto variable", isOn: $variable).frame(minHeight: 48)
+        if !categories.isEmpty {
+          PepperRow(label: "Categoría") {
+            ExpenseCategoryPicker(categories: categories, selection: $categoryID)
+          }
+        }
+        Toggle("El monto cambia en cada factura", isOn: $variable).frame(minHeight: 48)
         if variable {
           Text("Popps estima el pago con las últimas facturas confirmadas, si las hay.")
-            .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.bottom, 6)
+            .font(.footnote).foregroundStyle(Color.welcomeCaption)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
         }
+        Divider()
+        Toggle("Es una suscripción", isOn: $subscription).frame(minHeight: 48)
+        Divider()
       }
       PepperRow(label: "Frecuencia") {
         Picker("Frecuencia", selection: $cadence) {
@@ -269,6 +298,10 @@ struct RecurringExpenseEditor: View {
         DatePicker("Hasta", selection: $end, displayedComponents: .date)
           .environment(\.timeZone, ProductDraft.zone)
       }
+    }
+    .task {
+      guard rule.purpose != "savings" else { return }
+      categories = (await repository.expenseReferenceData().categories ?? []).filter(\.acceptsExpenses)
     }
     .onChange(of: effective) { _, date in
       if ProductDraft.day(next) < ProductDraft.day(date) { next = date }

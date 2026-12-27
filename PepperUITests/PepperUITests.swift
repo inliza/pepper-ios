@@ -395,12 +395,14 @@ extension PepperUITests {
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Se repite")).firstMatch.tap()
     app.buttons["Mensual"].tap()
     XCTAssertTrue(app.switches["Fecha final"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.switches["Es una suscripción"].exists)
+    XCTAssertFalse(app.staticTexts["Tipo"].exists)
     let sheet = XCTAttachment(screenshot: app.screenshot())
-    sheet.name = "Agregar gasto fijo"
+    sheet.name = "Agregar gasto recurrente"
     sheet.lifetime = .keepAlways
     self.add(sheet)
     app.buttons.matching(
-      NSPredicate(format: "label == %@ AND identifier != %@", "Agregar gasto fijo", "plus")
+      NSPredicate(format: "label == %@ AND identifier != %@", "Agregar gasto recurrente", "plus")
     ).firstMatch.tap()
     XCTAssertTrue(app.staticTexts["Agregado a tu presupuesto."].waitForExistence(timeout: 5))
 
@@ -669,7 +671,7 @@ extension PepperUITests {
     let app = XCUIApplication()
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
     app.launchEnvironment["PEPPER_TEST_RECURRING_EXPENSES"] = """
-      {"expenses":[{"id":"luz","description":"Electricidad","currency":"DOP","frequency":"monthly","starts_on":"2026-12-26","next_due_date":"2027-01-26","amount":"1500","purpose":"payment","amount_type":"variable"}]}
+      {"expenses":[{"id":"luz","description":"Electricidad","currency":"DOP","frequency":"monthly","starts_on":"2026-12-26","next_due_date":"2027-01-26","amount":"1500","purpose":"payment","amount_type":"variable","expense_type":"utility"}]}
       """
     app.launch()
     if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
@@ -680,8 +682,18 @@ extension PepperUITests {
     expense.tap()
     XCTAssertTrue(app.buttons["Guardar cambios"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.switches["Cambiar próximo vencimiento"].exists)
-    XCTAssertTrue(app.switches["Monto variable"].exists)
+    XCTAssertTrue(app.switches["El monto cambia en cada factura"].exists)
     XCTAssertTrue(app.staticTexts["Aplica desde"].exists)
+    XCTAssertFalse(app.buttons["Guardar cambios"].isEnabled)
+    let subscription = app.switches["Es una suscripción"]
+    XCTAssertEqual(subscription.value as? String, "0")
+    subscription.switches.firstMatch.tap()
+    XCTAssertEqual(subscription.value as? String, "1")
+    XCTAssertTrue(app.buttons["Guardar cambios"].isEnabled)
+    let editor = XCTAttachment(screenshot: app.screenshot())
+    editor.name = "Editar gasto recurrente"
+    editor.lifetime = .keepAlways
+    add(editor)
     app.buttons["Cerrar"].tap()
     XCTAssertTrue(expense.waitForExistence(timeout: 5))
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Opciones de ")).firstMatch.tap()

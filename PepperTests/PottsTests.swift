@@ -70,6 +70,27 @@ private actor ChatStub: PottsAPI {
     chat.draft = String(repeating: "x", count: 1001)
     XCTAssertFalse(chat.canSend)
   }
+  func testReopenedConversationKeepsWhatIsPending() async throws {
+    let api = ChatStub()
+    let json = """
+      [{"message":"Gasto","answer":"Propuesta","proposal":{"proposal_id":"\(api.id)","state":"pending"}},
+      {"message":"Hola","answer":"¡Hola!"}]
+      """
+    let chat = PottsChat()
+    chat.draft = "algo"
+    let thread = UUID()
+    chat.resume(thread, try JSONDecoder().decode([PottsTurn].self, from: Data(json.utf8)))
+    XCTAssertEqual(chat.thread, thread)
+    XCTAssertEqual(chat.draft, "")
+    XCTAssertEqual(chat.turns.map { $0.proposal?.available }, [true, nil])
+    // Written again, only the newest message shows it.
+    chat.draft = "Gasto"
+    await chat.send(api)
+    XCTAssertEqual(chat.turns.map { $0.proposal?.available }, [nil, nil, true])
+    XCTAssertEqual(chat.turns.first?.answer, "Propuesta")
+    let saved = await chat.decide(api.id, confirm: true, api: api)
+    XCTAssertTrue(saved)
+  }
   func testCardShowsDebt() throws {
     let json =
       #"{"answer":"Saldos","action":"accounts","data":[{"id":"1","name":"Visa","kind":"credit_card","currency":"DOP","balance":"41000","credit_limit":"50000"}]}"#

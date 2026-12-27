@@ -8,7 +8,7 @@ struct MonthBudget: Decodable, Sendable {
     var title: String {
       switch self {
       case .daily: "Día a día"
-      case .fixed: "Fijos"
+      case .fixed: "Recurrentes"
       case .debts: "Deudas"
       case .savings: "Ahorro y metas"
       }

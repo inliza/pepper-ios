@@ -122,6 +122,32 @@ struct LinkFact: View {
   }
 }
 
+/// The concept among those facts, written right there.
+struct ConceptFact: View {
+  @Binding var concept: String
+  var required = false
+  var focused: () -> Void = {}
+  @FocusState private var editing: Bool
+
+  var body: some View {
+    HStack(spacing: 11) {
+      LetterTile(text: ConceptArt.initial(concept) ?? "+")
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Concepto").font(.footnote).foregroundStyle(Color.welcomeCaption)
+          .accessibilityHidden(true)
+        TextField(required ? "Requerido" : "Opcional", text: $concept)
+          .rowName().tint(.pepper).focused($editing).submitLabel(.done)
+          .accessibilityLabel("Concepto").accessibilityIdentifier("conceptField")
+      }
+      if !editing {
+        Image(systemName: "pencil").font(.subheadline).foregroundStyle(Color.welcomeCaption)
+          .accessibilityHidden(true)
+      }
+    }.frame(minHeight: 44).contentShape(Rectangle()).onTapGesture { editing = true }
+      .onChange(of: editing) { if editing { focused() } }
+  }
+}
+
 extension BankAlert {
   /// The account of the notice, as it reads in the rest of the app.
   func accountFact(_ label: String) -> LinkFact {

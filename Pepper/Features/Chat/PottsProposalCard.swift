@@ -22,7 +22,11 @@ struct PottsProposalCard: View {
     if let p = turn.proposal {
       switch p.state {
       case "completed":
-        if let receipt = p.receipt(name: name, data: dashboard.data) { success(receipt) }
+        if let receipt = p.receipt(name: name, data: dashboard.data) {
+          success(receipt)
+        } else {
+          Text("Listo, ya está guardado.")
+        }
       case "cancelled", "canceled": Text("Cancelado. No cambió nada.")
       case "replaced": Text("Reemplazada por la corrección.")
       case "pending":

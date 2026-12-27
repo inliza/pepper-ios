@@ -20,18 +20,35 @@ final class CommitmentEditorTests: XCTestCase {
       ])
   }
 
+  func testSubscriptionOfASavedExpense() throws {
+    func rule(_ type: String?) throws -> RecurringExpenseRule {
+      let kind = type.map { ",\"expense_type\":\"\($0)\"" } ?? ""
+      let json = """
+        {"id":"x","description":"Música","currency":"DOP","frequency":"monthly","starts_on":"2026-12-26","amount":"300","purpose":"payment","amount_type":"fixed"\(kind)}
+        """
+      return try JSONDecoder().decode(RecurringExpenseRule.self, from: Data(json.utf8))
+    }
+    XCTAssertNil(try rule("utility").type(subscription: false), "it stays as it was saved")
+    XCTAssertEqual(try rule("utility").type(subscription: true), "subscription")
+    XCTAssertEqual(try rule("subscription").type(subscription: false), "fixed")
+    XCTAssertNil(try rule("subscription").type(subscription: true))
+    XCTAssertEqual(try rule(nil).type(subscription: true), "subscription")
+  }
+
   func testRecurringCommitment() throws {
     var draft = CommitmentDraft(
-      amount: "1500", description: "Luz", cadence: .monthly, date: now, type: "utility",
+      amount: "1500", description: "Luz", cadence: .monthly, date: now, subscription: true,
       variable: true, categoryID: "home")
     let body = try XCTUnwrap(draft.payload(requestID: "r", now: now))
     XCTAssertEqual(draft.path, "schedules/expenses")
     XCTAssertEqual(body["frequency"], "monthly")
     XCTAssertEqual(body["starts_on"], ProductDraft.day(now))
-    XCTAssertEqual(body["expense_type"], "utility")
+    XCTAssertEqual(body["expense_type"], "subscription")
     XCTAssertEqual(body["amount_type"], "variable")
     XCTAssertEqual(body["category_id"], "home")
     XCTAssertNil(body["due_date"])
+    draft.subscription = false
+    XCTAssertEqual(draft.payload(requestID: "r", now: now)?["expense_type"], "fixed")
 
     draft.savings = true
     let savings = try XCTUnwrap(draft.payload(requestID: "r", now: now))

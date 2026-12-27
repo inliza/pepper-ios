@@ -64,7 +64,13 @@ struct AlertDraft {
   }
   var wordsProblem: String? {
     Self.accepts(party) && Self.accepts(Self.clean(concept))
-      ? nil : "Usa hasta 100 letras, números o signos simples, sin números largos."
+      ? nil : Self.wordsRule
+  }
+  static func accepts(concept: String) -> Bool { accepts(clean(concept)) }
+  static let wordsRule = "Usa hasta 100 letras, números o signos simples, sin números largos."
+  /// What the user wrote as the concept, next to the one it had.
+  static func concept(_ text: String, from old: String?) -> AlertChanges.Field {
+    change(clean(text), from: old)
   }
   private static func change(_ text: String, from old: String?) -> AlertChanges.Field {
     text == old ?? "" ? .keep : text.isEmpty ? .clear : .set(text)
