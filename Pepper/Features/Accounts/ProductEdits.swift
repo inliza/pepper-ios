@@ -345,6 +345,37 @@ struct CardLimitSheet: View {
   }
 }
 
+/// What the statement asks for as a minimum, and what the debt costs.
+struct CardTermsSheet: View {
+  let model: DashboardModel
+  let card: Wallet
+  let saved: (String) -> Void
+  @State private var terms: CardTerms
+
+  init(model: DashboardModel, card: Wallet, saved: @escaping (String) -> Void) {
+    self.model = model
+    self.card = card
+    self.saved = saved
+    _terms = State(initialValue: CardTerms(card.minimum_payment, card.annual_rate))
+  }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Pago mínimo y tasa", action: "Guardar",
+      valid: terms.value != nil && terms != CardTerms(card.minimum_payment, card.annual_rate),
+      save: {
+        guard let value = terms.value else { return }
+        try await model.repository.setCardTerms(
+          card.id, currency: card.currency, minimum: value.minimum, rate: value.rate)
+      },
+      saved: { saved("Datos guardados.") }, model: model
+    ) {
+      CardTermsFields(terms: $terms, name: card.name, currency: card.currency)
+      SheetNote("Están en tu estado de cuenta. Popps los usa para tu plan de pagos. Lo que debes sigue igual.")
+    }
+  }
+}
+
 /// Another debt and limit in the same card.
 struct CardCurrencySheet: View {
   let model: DashboardModel
@@ -493,10 +524,12 @@ struct CardPaymentSheet: View {
   @State private var source = ""
   @State private var requestID = UUID().uuidString
 
-  init(model: DashboardModel, card: Wallet, saved: @escaping (String) -> Void) {
+  init(model: DashboardModel, card: Wallet, amount: Decimal? = nil, saved: @escaping (String) -> Void) {
     self.model = model
     self.saved = saved
-    _draft = State(initialValue: CardPayment(card: card))
+    var draft = CardPayment(card: card)
+    if let amount { draft.amount = NSDecimalNumber(decimal: amount).stringValue }
+    _draft = State(initialValue: draft)
   }
 
   private var sources: [Wallet] { CardPayment.sources(for: draft.card, in: model.data?.accounts ?? []) }

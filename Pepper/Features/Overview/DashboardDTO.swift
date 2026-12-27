@@ -61,6 +61,10 @@ struct Wallet: Decodable, Identifiable, Sendable {
   let balance, credit_limit, personal_balance: Amount?
   let institution_id, last_four_digits: String?
   var is_savings: Bool?
+  /// Of a card, as its statement says.
+  var minimum_payment, annual_rate: Amount?
+  /// The user decided not to buy with this card for now.
+  var paused: Bool?
   var key: String { id + currency }
 }
 struct Movement: Decodable, Identifiable, Sendable {
@@ -89,6 +93,8 @@ struct Dashboard: Sendable {
   var consolidated: Consolidated?
   /// Nil while the API does not offer it or it could not be read.
   var budget: MonthBudget?
+  /// How to pay the cards. Nil while it could not be read.
+  var cardPlan: CardPlan?
   var projections: [Projection] = []
   var payments: [Payment] = []
   var accounts: [Wallet] = []

@@ -1,10 +1,10 @@
 import SwiftUI
 
-enum BudgetRoute: Hashable { case group(MonthBudget.Group), payments, forecast }
+enum BudgetRoute: Hashable { case group(MonthBudget.Group), payments, forecast, plan }
 
 /// What the budget screens can open.
 enum BudgetSheet: Identifiable {
-  case limit(MonthBudget.Category), newLimit, suggestion, payment(Payment)
+  case limit(MonthBudget.Category), newLimit, suggestion, payment(DueAction)
   case expense, recurring, loan, saving, rate(String)
   var id: String {
     switch self {
@@ -23,7 +23,7 @@ struct BudgetScreen: View {
   let ask: (String) -> Void
   @State private var sheet: BudgetSheet?
   @State private var choosing = false
-  @State private var undo = TransactionUndo()
+  let undo: TransactionUndo
 
   var body: some View {
     ScrollView {
@@ -78,7 +78,7 @@ struct BudgetGroupScreen: View {
   let model: DashboardModel
   let ask: (String) -> Void
   @State private var sheet: BudgetSheet?
-  @State private var undo = TransactionUndo()
+  let undo: TransactionUndo
 
   var body: some View {
     ScrollView {
@@ -119,6 +119,11 @@ struct BudgetGroupScreen: View {
       }
       pepper("¿Qué pagos tengo vencidos?")
     case .debts:
+      if budget.otherDebts.contains(where: { $0.group == "cards" }) {
+        Text("Las compras con tarjeta cuentan en Día a día cuando las haces. Pagar la tarjeta no las suma otra vez.")
+          .font(.footnote).foregroundStyle(Color.welcomeCaption).padding(.horizontal, 16)
+          .padding(.bottom, 4)
+      }
       option("Agregar préstamo", "Con su cuota", "plus") { sheet = .loan }
       pepper("¿Cuándo termino mis préstamos?")
     case .savings:
@@ -172,7 +177,10 @@ private struct BudgetSheets: ViewModifier {
         case .limit(let category): LimitSheet(category: category, model: model)
         case .newLimit: NewLimitSheet(model: model)
         case .suggestion: SuggestionSheet(model: model)
-        case .payment(let bill): PaymentSheet(bill: bill, model: model, undo: undo)
+        case .payment(.bill(let bill, let amount)):
+          PaymentSheet(bill: bill, model: model, undo: undo, suggested: amount)
+        case .payment(.card(let card, let amount)):
+          CardPaymentSheet(model: model, card: card, amount: amount) { undo.present($0, for: nil) }
         case .expense:
           CommitmentEditor(model: model, cadence: .monthly) { await added($0) }
         case .saving:
@@ -346,15 +354,24 @@ private struct BudgetGroupSection: View {
     }
   }
 
+  /// Debts add what is due outside the month: the next instalment and the cards.
+  private var total: MonthBudget.Total {
+    var total = budget.total(group)
+    guard group == .debts, let data = model.data else { return total }
+    let more = budget.otherDebts.compactMap { data.pesos($0.to_pay.value, $0.currency) }.reduce(0, +)
+    total.amount = Amount(value: total.amount.value + more)
+    return total
+  }
+
   private var header: some View {
-    let total = budget.total(group)
+    let total = total
     let left = total.amount.value - total.paid.value
     let text =
       group == .daily
       ? (budget.limited.isEmpty ? "" : left < 0 ? "Te pasaste " + money(-left) : money(left))
       : total.amount.value == 0 ? "" : money(total.paid.value) + " de " + total.amount.text("DOP")
     return AdaptiveRow {
-      SectionTitle(detail ? (group == .daily ? "Este mes" : group == .savings ? "Apartado este mes" : "Pagado este mes") : group.title)
+      SectionTitle(detail ? (group == .daily ? "Este mes" : group == .savings ? "Apartado este mes" : group == .debts ? "Por pagar" : "Pagado este mes") : group.title)
     } value: {
       Text(text).font(.subheadline).monospacedDigit()
         .accessibilityLabel(group == .daily && left >= 0 && !text.isEmpty ? "Quedan " + text : text)
@@ -363,7 +380,7 @@ private struct BudgetGroupSection: View {
   }
 
   private func money(_ value: Decimal) -> String {
-    (budget.converts(group) ? "≈\u{00A0}" : "") + Amount(value: value).text("DOP")
+    (budget.converts(group) || (group == .debts && budget.otherDebts.contains { $0.currency != "DOP" }) ? "≈\u{00A0}" : "") + Amount(value: value).text("DOP")
   }
 
   @ViewBuilder private var daily: some View {
@@ -425,7 +442,8 @@ private struct BudgetGroupSection: View {
 
   @ViewBuilder private var payments: some View {
     let rows = budget.rows(group)
-    let total = budget.total(group)
+    let others = group == .debts ? budget.otherDebts : []
+    let total = total
     if total.amount.value > 0 {
       BudgetBar(
         fraction: MonthBudget.fraction(total.paid.value, of: total.amount.value),
@@ -440,10 +458,23 @@ private struct BudgetGroupSection: View {
         due: item.due_date, paid: item.remaining.value == 0, overdue: item.overdue,
         saving: group == .savings
       ) {
-        if let bill = model.data?.payments.first(where: { $0.id == item.id }) { open(.payment(bill)) }
+        if let bill = model.data?.payments.first(where: { $0.id == item.id }) {
+          open(.payment(.bill(bill, bill.remaining.value)))
+        }
       }
     }
-    if rows.isEmpty {
+    if let data = model.data {
+      ForEach(others) { item in
+        if !rows.isEmpty || item.id != others.first?.id { BudgetLine() }
+        DueRow(item: item, data: data) { open(.payment($0)) }
+      }
+    }
+    if group == .debts, model.data?.cardPlan?.useful == true {
+      NavigationLink(value: BudgetRoute.plan) {
+        PlanButton(text: model.data?.cardPlan?.status == .short ? "Ver opciones" : "Ver plan", quiet: true)
+      }.buttonStyle(.plain).padding(.top, 2).accessibilityIdentifier("budgetPlan")
+    }
+    if rows.isEmpty && others.isEmpty {
       StepRow(
         title: group == .fixed ? "Gastos recurrentes" : group == .debts ? "Préstamos" : "Un ahorro",
         detail: group == .fixed ? "Lo que pagas cada mes" : group == .debts ? "Con su cuota del mes"

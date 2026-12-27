@@ -261,7 +261,7 @@ private struct ProductRow: View {
   private var detail: String {
     switch account.kind {
     // Each bar says how much of its limit is left.
-    case "credit_card": return ""
+    case "credit_card": return account.pauseText(data) ?? ""
     case "loan":
       guard let loan = data.loan(account) else { return "Completa sus cuotas" }
       return "Cuota de " + loan.fee.text(account.currency)
@@ -279,6 +279,20 @@ private struct ProductRow: View {
       }
       return data.bank(of: account).flatMap { $0 == account.name ? nil : $0 } ?? ""
     }
+  }
+}
+
+extension Wallet {
+  /// "En pausa · terminas en marzo"
+  func pauseText(_ data: Dashboard) -> String? {
+    guard paused == true else { return nil }
+    let end = data.cardPlan.flatMap { $0.active ? $0.ends(self) : nil }
+    return "En pausa" + (end.map { " · terminas en " + $0 } ?? "")
+  }
+  /// "Mínimo RD$3,000 · 60 % anual"
+  var termsText: String? {
+    guard let minimum_payment, let annual_rate else { return nil }
+    return "Mínimo " + minimum_payment.text(currency) + " · " + annual_rate.value.formatted() + " % anual"
   }
 }
 

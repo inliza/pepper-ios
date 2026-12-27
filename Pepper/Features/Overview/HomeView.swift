@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct HomeView: View {
+  /// What home opens over itself, so that going back returns to it.
+  enum Route: String, Identifiable, Hashable {
+    case due, plan
+    var id: Self { self }
+  }
   private enum Choice { case add(Adding), product }
   private enum Adding: Identifiable {
     case expense, income, bill
@@ -16,7 +21,8 @@ struct HomeView: View {
   @State private var adding: Adding?
   @State private var choosing = false
   @State private var choosingProduct = false
-  @State private var paying: Payment?
+  @State private var paying: DueAction?
+  @State private var route: Route?
   @State private var categories: [ExpenseCategory] = []
   @State private var undo = TransactionUndo()
   @State private var confirmLogout = false
@@ -38,7 +44,7 @@ struct HomeView: View {
             if !data.accounts.isEmpty, let budget = data.budget, let free = budget.free {
               FreeCard(
                 free: free, estimated: budget.estimated, data: data, hidden: $balanceHidden,
-                jump: jump, editRate: { editingRate = true })
+                jump: jump, openDue: openDue, editRate: { editingRate = true })
             } else {
               balanceCard(data)
             }
@@ -46,7 +52,7 @@ struct HomeView: View {
               HomeInboxCard(alerts: alerts, model: model)
             }
             if let budget = data.budget, budget.free != nil, !data.accounts.isEmpty, !balanceHidden {
-              HomeTipCard(budget: budget, model: model, jump: jump)
+              HomeTipCard(budget: budget, model: model, jump: jump, open: { route = $0 })
             }
             upcoming(data)
             quietInbox(data)
@@ -92,7 +98,13 @@ struct HomeView: View {
         case .transfer: break
         }
       }
-      .sheet(item: $paying) { PaymentSheet(bill: $0, model: model, undo: undo) }
+      .dueSheet($paying, model: model, undo: undo)
+      .navigationDestination(item: $route) { route in
+        switch route {
+        case .due: DueScreen(model: model)
+        case .plan: CardPlanScreen(model: model, undo: undo)
+        }
+      }
       .sheet(item: $adding) { item in
         switch item {
         case .expense:
@@ -117,6 +129,11 @@ struct HomeView: View {
       }
       .sheet(isPresented: $profile) { profileSheet }
     }
+  }
+
+  /// An older server has no list of what is due. The budget is the closest to it.
+  private func openDue() {
+    if model.data?.budget?.due != nil { route = .due } else { jump(.budget) }
   }
 
   private var header: some View {
@@ -186,7 +203,7 @@ struct HomeView: View {
           jump(.incomes)
         }
         HeroChip(title: "Por pagar", amounts: balanceHidden ? ["••••"] : amounts(shown) { outgoing(data, $0) }) {
-          jump(.budget)
+          openDue()
         }
       }.padding(.top, 8)
     }
@@ -274,17 +291,25 @@ struct HomeView: View {
       .sorted { ($0.due_date, $0.id) < ($1.due_date, $1.id) }.prefix(3)
     if !next.isEmpty {
       VStack(alignment: .leading, spacing: 7) {
-        Button { jump(.budget) } label: {
-          SectionHeader(title: "Lo que viene", opens: true)
-        }.buttonStyle(.plain)
+        let count = data.budget?.due?.items.count ?? 0
+        Button(action: openDue) {
+          SectionHeader(
+            title: "Lo que viene", detail: count == 0 ? nil : count == 1 ? "1 pago" : "\(count) pagos",
+            opens: true)
+        }.buttonStyle(.plain).accessibilityIdentifier("homeUpcoming")
         VStack(spacing: 6) {
           ForEach(next) { bill in
             if bill.id != next.first?.id { BudgetLine() }
+            // With a plan, a card asks only for its part.
+            if let item = data.budget?.due?.items.first(where: { $0.item_id == bill.id }) {
+              DueRow(item: item, data: data) { paying = $0 }
+            } else {
             PaymentRow(
               id: bill.id, name: bill.description,
               amount: bill.remaining.text(bill.currency), due: bill.due_date, paid: false,
               overdue: bill.overdue, saving: bill.purpose == "savings"
-            ) { paying = bill }
+            ) { paying = .bill(bill, bill.remaining.value) }
+            }
           }
         }.pepperCard()
       }

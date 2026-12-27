@@ -3,7 +3,7 @@ import SwiftUI
 /// One product: its figure, what can be done with it and its movements.
 struct ProductDetail: View {
   private enum Action: Identifiable {
-    case pay(Wallet), bill(Payment), correct(Wallet), limit(Wallet), currency(String)
+    case pay(Wallet), bill(Payment), correct(Wallet), limit(Wallet), terms(Wallet), currency(String)
     case held, dates, loanDay, transfer, rename, institution, instalments
     var id: String {
       switch self {
@@ -11,6 +11,7 @@ struct ProductDetail: View {
       case .pay(let card): "pay-" + card.key
       case .correct(let account): "correct-" + account.key
       case .limit(let card): "limit-" + card.key
+      case .terms(let card): "terms-" + card.key
       default: String(describing: self)
       }
     }
@@ -81,6 +82,7 @@ struct ProductDetail: View {
     case .correct(let account): CorrectionSheet(model: model, account: account, saved: saved)
     case .held: HeldMoneySheet(model: model, account: account, saved: saved)
     case .limit(let card): CardLimitSheet(model: model, card: card, saved: saved)
+    case .terms(let card): CardTermsSheet(model: model, card: card, saved: saved)
     case .currency(let code): CardCurrencySheet(model: model, card: account, currency: code, saved: saved)
     case .dates:
       CardDatesSheet(
@@ -143,6 +145,13 @@ struct ProductDetail: View {
   @ViewBuilder private func options(_ account: Wallet, _ data: Dashboard) -> some View {
     switch account.kind {
     case "credit_card":
+      if let plan = data.cardPlan, plan.useful, plan.cards.contains(where: { $0.account_id == account.id }) {
+        NavigationLink { CardPlanScreen(model: model, undo: notice) } label: {
+          OptionRow(
+            "Plan de tarjetas", detail: account.pauseText(data) ?? "Cuánto pagar y cuándo terminas",
+            symbol: "chart.line.downtrend.xyaxis")
+        }.buttonStyle(.plain)
+      }
       let cards = data.currencies(of: account).filter { $0.debt != nil }
       let owed = cards.filter { ($0.debt ?? 0) > 0 }
       if !owed.isEmpty {
@@ -159,6 +168,9 @@ struct ProductDetail: View {
         }
         option("Cambiar límite", data.limits(of: account), "arrow.up.arrow.down") {
           choose(cards, label: { $0.credit_limit?.text($0.currency) ?? "" }) { .limit($0) }
+        }
+        option("Pago mínimo y tasa", cards.compactMap(\.termsText).first ?? "Para tu plan de pagos", "percent") {
+          choose(cards, label: { $0.termsText ?? "sin datos" }) { .terms($0) }
         }
         if cards.count == 1 {
           let code = account.currency == "DOP" ? "USD" : "DOP"

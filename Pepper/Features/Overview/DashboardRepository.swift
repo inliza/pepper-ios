@@ -17,6 +17,7 @@ struct DashboardRepository: Sendable {
     async let positions: [Position] = read("overview")
     async let consolidated: Consolidated? = try? read("overview/consolidated")
     async let budget: MonthBudget? = try? monthBudget()
+    async let cardPlan: CardPlan? = try? cardPlan()
     async let accounts: [Wallet] = read("accounts")
     async let payments: [Payment] = read("overview/commitments")
     async let projections: [Projection] = read("planning/evolution")
@@ -29,7 +30,8 @@ struct DashboardRepository: Sendable {
     async let income: [Movement]? = try? read("transactions?kind=income")
     async let expenses: [Movement]? = try? read("transactions?kind=expense")
     return try await Dashboard(
-      positions: positions, consolidated: consolidated, budget: budget, projections: projections,
+      positions: positions, consolidated: consolidated, budget: budget, cardPlan: cardPlan,
+      projections: projections,
       payments: payments, accounts: accounts,
       alerts: alerts, loans: schedules.loans, cards: schedules.cards ?? [], banks: catalog.institutions, custody: custody,
       parties: parties,
@@ -95,7 +97,7 @@ final class DashboardModel {
         return Dashboard(
           positions: positions,
           consolidated: positions.count > 1 ? DemoRate.consolidated(positions) : nil,
-          budget: DemoBudget.current,
+          budget: DemoBudget.current, cardPlan: DemoCardPlan.read(nil, nil),
           payments: payments,
           accounts: DemoProducts.wallets,
           alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: DemoProducts.custody, activity: expenses, monthActivity: expenses, received: [],

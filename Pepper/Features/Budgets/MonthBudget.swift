@@ -15,13 +15,20 @@ struct MonthBudget: Decodable, Sendable {
     }
   }
   struct Free: Decodable, Sendable {
-    struct ByAccounts: Decodable, Sendable { let available, bills, cards, savings, amount: Amount }
+    struct ByAccounts: Decodable, Sendable {
+      let available, bills: Amount
+      var cards: Amount
+      let savings: Amount
+      var amount: Amount
+      /// The part of the cards to pay before the next income, and what nobody asks for yet.
+      var cards_due, cards_later: Amount?
+    }
     struct ByBudget: Decodable, Sendable { let limit, spent, over_assigned, amount: Amount }
-    let amount, per_day: Amount
+    var amount, per_day: Amount
     let days: Int
     let next_payday: String?
     let through, limited_by: String
-    let accounts: ByAccounts
+    var accounts: ByAccounts
     let budget: ByBudget?
     var limitedByBudget: Bool { limited_by == "budget" }
   }
@@ -37,6 +44,34 @@ struct MonthBudget: Decodable, Sendable {
     let amount, paid, remaining: Amount
     let overdue: Bool
   }
+  /// A payment that is still pending, also of the next month.
+  struct DueItem: Decodable, Identifiable, Sendable {
+    /// Nil when the plan pays a card before its statement.
+    let item_id: String?
+    let group, description, currency, due_date: String
+    let amount: Amount
+    /// Everything, or what the plan says.
+    var to_pay: Amount
+    let minimum: Amount?
+    let overdue, estimated: Bool
+    let account_id: String?
+    var planned: Bool
+    var id: String { (item_id ?? account_id ?? description) + currency + due_date }
+    enum CodingKeys: String, CodingKey {
+      case item_id = "id"
+      case group, description, currency, due_date, amount, to_pay, minimum, overdue, estimated,
+        account_id, planned
+    }
+  }
+  struct Due: Decodable, Sendable {
+    let through: String
+    let next_payday: String?
+    /// In pesos. Nil without a rate.
+    var total: Amount?
+    var items: [DueItem]
+    let later: [DueItem]
+  }
+  struct Accepted: Decodable, Sendable { let paused_accounts: [String] }
   struct Category: Decodable, Identifiable, Sendable {
     let category_id: String?
     let category, currency: String
@@ -52,7 +87,11 @@ struct MonthBudget: Decodable, Sendable {
   let estimated: Bool
   /// Currencies in use without a rate. Totals leave them out.
   let missing: [String]
-  let free: Free?
+  var free: Free?
+  /// What to pay before the next income and after it. Nil with an older server.
+  var due: Due?
+  /// The plan of the cards, when the user has one.
+  var card_plan: Accepted?
   let income: Amount
   /// Whether part of the income had to be converted.
   var income_estimated: Bool?
@@ -62,6 +101,23 @@ struct MonthBudget: Decodable, Sendable {
   let items: [Item]
   var categories: [Category]
 
+  /// Loans and cards to pay that the month does not list: the next instalment and the statements.
+  var otherDebts: [DueItem] {
+    guard let due else { return [] }
+    let listed = Set(items.map(\.id))
+    var accounts = Set<String>()
+    let now = due.items.filter { ["debts", "cards"].contains($0.group) }
+    now.forEach { accounts.insert(($0.account_id ?? $0.description) + $0.currency) }
+    for item in items where item.group == Group.debts.rawValue && item.remaining.value > 0 {
+      if let bill = (due.items + due.later).first(where: { $0.item_id == item.id }) {
+        accounts.insert((bill.account_id ?? bill.description) + bill.currency)
+      }
+    }
+    // Of what comes after payday, only the next one of each debt.
+    let next = due.later.filter { ["debts", "cards"].contains($0.group) }
+      .filter { accounts.insert(($0.account_id ?? $0.description) + $0.currency).inserted }
+    return (now + next).filter { !listed.contains($0.item_id ?? "") }
+  }
   /// Whether part of a group had to be converted.
   func converts(_ group: Group) -> Bool {
     group == .daily ? limited.contains { $0.currency != "DOP" }
@@ -113,7 +169,9 @@ struct LimitSuggestion: Decodable, Sendable {
 
 /// One thing worth doing now, from the numbers of the month.
 struct BudgetTip: Equatable {
-  enum Action: Equatable { case move([BudgetLimit], String), openBudget(String) }
+  enum Action: Equatable {
+    case move([BudgetLimit], String), openBudget(String), due(String), plan(String)
+  }
   let text: String
   var action: Action?
 
@@ -239,6 +297,29 @@ extension DashboardRepository {
     static func remove(_ category: String, currency: String) -> MonthBudget? {
       update(category, currency, nil)
       return current
+    }
+    /// The payments of a plan, or the whole statements without one.
+    static func follow(_ plan: CardPlan?) {
+      guard var budget = current, var due = budget.due else { return }
+      for i in due.items.indices where due.items[i].group == "cards" {
+        let card = plan?.cards.first { $0.account_id == due.items[i].account_id }
+        due.items[i].to_pay = card?.pay ?? due.items[i].amount
+        due.items[i].planned = card != nil
+      }
+      let cards = due.items.filter { $0.group == "cards" }.reduce(Decimal.zero) { $0 + $1.to_pay.value }
+      due.total = Amount(value: due.items.reduce(Decimal.zero) { $0 + $1.to_pay.value })
+      budget.due = due
+      budget.card_plan = plan.map { MonthBudget.Accepted(paused_accounts: $0.cards.map(\.account_id)) }
+      if var free = budget.free {
+        free.accounts.cards = Amount(value: cards)
+        free.accounts.cards_due = free.accounts.cards
+        free.accounts.amount = Amount(
+          value: free.accounts.available.value - free.accounts.bills.value - cards - free.accounts.savings.value)
+        free.amount = Amount(value: min(free.accounts.amount.value, free.budget?.amount.value ?? free.accounts.amount.value))
+        free.per_day = Amount(value: max(0, free.amount.value) / Decimal(max(1, free.days)))
+        budget.free = free
+      }
+      current = budget
     }
     static func record(_ alert: BankAlert) {
       guard var budget = current, !alert.isIncome, let amount = alert.draft.amount?.value,

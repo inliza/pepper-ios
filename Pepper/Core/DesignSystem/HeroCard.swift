@@ -16,10 +16,10 @@ extension View {
 
 private struct HeroFigure: ViewModifier {
   @ScaledMetric(relativeTo: .largeTitle) private var points = 40.0
-  @Environment(\.dynamicTypeSize) private var size
   func body(content: Content) -> some View {
     content.font(.system(size: points, weight: .bold)).tracking(-0.8).monospacedDigit()
-      .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.55)
+      // A figure never breaks between its digits: with large text it shrinks instead.
+      .lineLimit(1).minimumScaleFactor(0.45)
   }
 }
 
@@ -60,6 +60,7 @@ struct HeroCoin: View {
 struct HeroChip: View {
   let title: String
   let amounts: [String]
+  var note: String?
   let action: () -> Void
   @Environment(\.dynamicTypeSize) private var size
 
@@ -71,6 +72,7 @@ struct HeroChip: View {
           Text($0).font(.body.weight(.semibold)).monospacedDigit()
             .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.6)
         }
+        if let note { Text(note).font(.footnote).foregroundStyle(Color.heroCaption) }
       }
       .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .leading)
       .padding(.horizontal, 12).padding(.vertical, 7)

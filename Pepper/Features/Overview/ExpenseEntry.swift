@@ -28,6 +28,14 @@ struct ExpenseDraft {
     return wallet.personal_balance.map { ("Saldo propio después", $0.value - total) }
   }
 
+  /// The account with the most own money, if it covers the purchase.
+  func instead(of card: Wallet, in accounts: [Wallet]) -> Wallet? {
+    accounts.filter {
+      ["bank", "cash"].contains($0.kind) && $0.currency == card.currency && $0.is_savings != true
+        && ($0.personal_balance?.value ?? 0) >= max(total ?? 0, 0.01)
+    }.max { ($0.personal_balance?.value ?? 0) < ($1.personal_balance?.value ?? 0) }
+  }
+
   func payload(source: Wallet, requestID: String, now: Date = .now) -> [String: String]? {
     guard let value, let concept, !Self.sources([source]).isEmpty,
       let occurred = LocalDay.timestamp(date, now: now)
@@ -76,6 +84,9 @@ struct ExpenseEntrySheet: View {
   let categories: [ExpenseCategory]
   let saved: (String, Date, String) -> Void
   @Bindable private var entry: ExpenseForm
+  /// The paused card that the user decided to use anyway.
+  @State private var accepted = ""
+  @Environment(\.dynamicTypeSize) private var size
   @Environment(\.dismiss) private var dismiss
 
   init(
@@ -115,6 +126,7 @@ struct ExpenseEntrySheet: View {
       ).padding(.bottom, 18)
       PepperRow(label: "Concepto") { TextField("Almuerzo", text: $entry.draft.description) }
       AccountPicker(label: "Pagado con", accounts: sources, data: model.data, selection: $entry.sourceKey)
+      if let source, source.paused == true, accepted != source.key { paused(source) }
       if !categories.isEmpty {
         PepperRow(label: "Categoría") {
           ExpenseCategoryPicker(categories: categories, selection: $entry.draft.categoryID)
@@ -137,6 +149,12 @@ struct ExpenseEntrySheet: View {
     }
     .environment(\.timeZone, ProductDraft.zone).environment(\.locale, Locale(identifier: "es_DO"))
     .onAppear { if sources.count == 1 { entry.sourceKey = sources[0].key } }
+    .onChange(of: entry.sourceKey) {
+      // The keyboard would cover the warning and its two buttons.
+      if source?.paused == true {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+      }
+    }
     .confirmationDialog("¿Registrar este gasto?", isPresented: $entry.confirm, titleVisibility: .visible) {
       Button("Confirmar gasto") { Task { await submit() } }
       Button("Cancelar", role: .cancel) {}
@@ -147,6 +165,27 @@ struct ExpenseEntrySheet: View {
             LocalDay.text(ProductDraft.day(draft.date))].joined(separator: " · "))
       }
     }
+  }
+
+  /// The user paused this card. It warns and offers another account, but does not block.
+  private func paused(_ card: Wallet) -> some View {
+    let other = draft.instead(of: card, in: sources)
+    let more = draft.total.map { "Con esta compra debes " + Amount(value: $0).text(card.currency) + " más" }
+      ?? "Con esta compra debes más"
+    let rate = card.annual_rate.flatMap { $0.value > 0 ? ", al " + $0.value.formatted() + " % anual" : nil }
+    let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 8))
+    return VStack(alignment: .leading, spacing: 10) {
+      Text(card.name + " está en pausa. " + more + (rate ?? "") + "."
+        + (other == nil ? "" : " ¿La pagas con tu cuenta?"))
+        .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("pausedCard")
+      layout {
+        if let other {
+          Button { entry.sourceKey = other.key } label: { PlanButton(text: "Pagar con " + other.name) }
+        }
+        Button { accepted = card.key } label: { PlanButton(text: "Usar " + card.name, quiet: true) }
+      }.buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.8)
+    }.pepperCard(.pepperSand).padding(.vertical, 10)
   }
 
   private func name(_ wallet: Wallet) -> String { model.data?.label(wallet) ?? wallet.name }

@@ -71,6 +71,7 @@ private struct DashboardTabs: View {
   @State private var incomePath = [IncomeRoute]()
   @State private var budgetPath = [BudgetRoute]()
   @State private var greeting = false
+  @State private var budgetUndo = TransactionUndo()
   @State private var model: DashboardModel
   @State private var chat = PottsChat()
   @State private var presentedTab: PepperTab?
@@ -88,11 +89,12 @@ private struct DashboardTabs: View {
         .floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)
         .menuBar($tab).tag(PepperTab.home)
       NavigationStack(path: $budgetPath) {
-        BudgetScreen(model: model, jump: jump, ask: ask)
+        BudgetScreen(model: model, jump: jump, ask: ask, undo: budgetUndo)
           .navigationDestination(for: BudgetRoute.self) { route in
             switch route {
-            case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask)
+            case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask, undo: budgetUndo)
             case .payments: PaymentsList(model: model)
+            case .plan: CardPlanScreen(model: model, undo: budgetUndo)
             case .forecast: ForecastView(projections: model.data?.projections ?? [])
             }
           }

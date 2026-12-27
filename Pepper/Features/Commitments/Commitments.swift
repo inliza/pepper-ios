@@ -226,10 +226,12 @@ struct PaymentSheet: View {
   let bill: Payment
   let model: DashboardModel
   let undo: TransactionUndo
+  /// What to pay now, when it is not everything.
+  var suggested: Decimal?
 
   var body: some View {
     CommitmentPaymentSheet(
-      bill: bill, model: model, saved: { transaction, left in
+      bill: bill, model: model, suggested: suggested, saved: { transaction, left in
         undo.present(
           left > 0
             ? "Pago registrado. Quedan " + Amount(value: left).text(bill.currency) + "."
@@ -242,6 +244,7 @@ struct PaymentSheet: View {
 private struct CommitmentPaymentSheet: View {
   let bill: Payment
   let model: DashboardModel
+  let suggested: Decimal?
   let saved: (PostedTransaction?, Decimal) -> Void
   let cancelled: (String) -> Void
   @State private var cancelling = false
@@ -260,11 +263,12 @@ private struct CommitmentPaymentSheet: View {
   @Environment(\.dismiss) private var dismiss
 
   init(
-    bill: Payment, model: DashboardModel, saved: @escaping (PostedTransaction?, Decimal) -> Void,
+    bill: Payment, model: DashboardModel, suggested: Decimal?, saved: @escaping (PostedTransaction?, Decimal) -> Void,
     cancelled: @escaping (String) -> Void
   ) {
     self.bill = bill
     self.model = model
+    self.suggested = suggested
     self.saved = saved
     self.cancelled = cancelled
     _inbox = State(initialValue: InboxModel(api: model.repository))
@@ -358,7 +362,9 @@ private struct CommitmentPaymentSheet: View {
     }
     .task { await inbox.load() }
     .onAppear {
-      if amount.isEmpty { amount = full }
+      if amount.isEmpty {
+        amount = suggested.map { NSDecimalNumber(decimal: min($0, bill.remaining.value)).stringValue } ?? full
+      }
       if posting.sources.count == 1 { sourceKey = posting.sources.first?.key ?? "" }
       if posting.savingsAccounts.count == 1 { destinationKey = posting.savingsAccounts.first?.key ?? "" }
     }

@@ -7,6 +7,7 @@ struct FreeCard: View {
   let data: Dashboard
   @Binding var hidden: Bool
   let jump: (PepperPlace) -> Void
+  let openDue: () -> Void
   let editRate: () -> Void
   @State private var expanded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,8 +32,10 @@ struct FreeCard: View {
       }.buttonStyle(.plain).accessibilityIdentifier("homeFreeDetail")
       if expanded { account.transition(.opacity) }
       HeroChips {
-        chip("Disponible", free.accounts.available, "homeAvailableBalance") { jump(.products) }
-        chip("Por pagar", owed, "homeOwed", estimated: owesAbroad) { jump(.budget) }
+        chip("Disponible", free.accounts.available, "homeAvailableBalance", note: "En tus cuentas") {
+          jump(.products)
+        }
+        chip("Por pagar", owed, "homeOwed", estimated: owesAbroad, note: until, action: openDue)
       }
     }
     .overlay(alignment: .topTrailing) { HeroCoin(value: free.amount.value) }
@@ -45,8 +48,15 @@ struct FreeCard: View {
     data.payments.contains { $0.currency != "DOP" && $0.remaining.value > 0 }
       || data.debts.keys.contains { $0 != "DOP" }
   }
+  /// The total of the list that this opens.
   private var owed: Amount {
-    Amount(value: free.accounts.bills.value + free.accounts.cards.value)
+    data.budget?.due?.total
+      ?? Amount(value: free.accounts.bills.value + free.accounts.cards.value)
+  }
+  private var planned: Bool { data.budget?.card_plan != nil }
+  private var until: String {
+    planned ? "Con tu plan"
+      : free.next_payday.map { "Antes del " + LocalDay.text($0).lowercased() } ?? "Hasta fin de mes"
   }
 
   private var rhythm: String {
@@ -69,7 +79,14 @@ struct FreeCard: View {
         Text($0).font(.footnote).foregroundStyle(quiet)
       }
       row("Pagos que vienen", free.accounts.bills, minus: true)
-      row("Lo que debes en tarjetas", free.accounts.cards, minus: true)
+      if let due = free.accounts.cards_due {
+        row(planned ? "Tarjetas, según tu plan" : "Tarjetas, completas", due, minus: true)
+        if let later = free.accounts.cards_later, later.value > 0 {
+          row("Compras que aún no te cobran", later, minus: true)
+        }
+      } else {
+        row("Lo que debes en tarjetas", free.accounts.cards, minus: true)
+      }
       row("Ahorro por apartar", free.accounts.savings, minus: true)
       Rectangle().fill(.white.opacity(0.23)).frame(height: 1)
       row("Según tus cuentas", free.accounts.amount, strong: true)
@@ -124,10 +141,12 @@ struct FreeCard: View {
   }
 
   private func chip(
-    _ title: String, _ amount: Amount, _ id: String, estimated: Bool = true, action: @escaping () -> Void
+    _ title: String, _ amount: Amount, _ id: String, estimated: Bool = true, note: String,
+    action: @escaping () -> Void
   ) -> some View {
     HeroChip(
-      title: title, amounts: [hidden ? "••••" : (estimated ? prefix : "") + amount.signedText("DOP")], action: action
+      title: title, amounts: [hidden ? "••••" : (estimated ? prefix : "") + amount.signedText("DOP")], note: note,
+      action: action
     ).accessibilityIdentifier(id)
   }
 }
@@ -221,12 +240,13 @@ struct HomeTipCard: View {
   let budget: MonthBudget
   let model: DashboardModel
   let jump: (PepperPlace) -> Void
+  let open: (HomeView.Route) -> Void
   @State private var saving = false
   @State private var failed = false
 
   private var fallback: BudgetTip {
     guard let free = budget.free, free.amount.value > 0 else {
-      return BudgetTip(text: "Este mes está justo. Revisa qué pagos puedes mover.", action: .openBudget("Ver pagos"))
+      return BudgetTip(text: "Este mes está justo. Revisa qué pagos puedes mover.", action: .due("Ver pagos"))
     }
     return BudgetTip(
       text: "Vas bien. Puedes gastar cerca de \(free.per_day.text("DOP")) por día "
@@ -234,7 +254,8 @@ struct HomeTipCard: View {
   }
 
   var body: some View {
-    let tip = BudgetTip(budget) ?? fallback
+    let plan = model.data?.cardPlan
+    let tip = BudgetTip.urgent(plan) ?? BudgetTip(budget) ?? BudgetTip.calm(plan) ?? fallback
     VStack(alignment: .leading, spacing: 7) {
       SectionHeader(title: "Pepper te sugiere")
       VStack(alignment: .leading, spacing: 10) {
@@ -247,6 +268,8 @@ struct HomeTipCard: View {
         case .move(let limits, let title):
           button(title) { Task { await move(limits) } }.disabled(saving)
         case .openBudget(let title): button(title) { jump(.budget) }
+        case .due(let title): button(title) { open(.due) }
+        case .plan(let title): button(title) { open(.plan) }
         case nil: EmptyView()
         }
       }.pepperCard(.pepperChartSurface)
