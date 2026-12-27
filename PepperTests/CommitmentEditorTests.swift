@@ -61,6 +61,44 @@ final class CommitmentEditorTests: XCTestCase {
     XCTAssertNil(draft.payload(requestID: "r", now: now))
   }
 
+  func testShareOfTheIncome() throws {
+    var draft = CommitmentDraft(
+      amount: "", description: "Diezmo", currency: "USD", cadence: .monthly, date: now,
+      variable: true, share: true, percent: "10,5")
+    let body = try XCTUnwrap(draft.payload(requestID: "r", now: now))
+    XCTAssertEqual(body["amount_type"], "percent")
+    XCTAssertEqual(body["income_percent"], "10.5")
+    XCTAssertEqual(body["currency"], "DOP", "it is always calculated in pesos")
+    XCTAssertNil(body["amount"])
+    for wrong in ["", "0", "100.01", "abc"] {
+      draft.percent = wrong
+      XCTAssertNil(draft.payload(requestID: "r", now: now), wrong)
+    }
+    // Only a monthly payment can follow the income.
+    draft.percent = "10"
+    draft.amount = "500"
+    draft.cadence = .weekly
+    XCTAssertEqual(draft.payload(requestID: "r", now: now)?["amount"], "500")
+    XCTAssertNil(draft.payload(requestID: "r", now: now)?["income_percent"])
+  }
+
+  func testRuleThatFollowsTheIncome() throws {
+    func rule(_ rest: String) throws -> RecurringExpenseRule {
+      try JSONDecoder().decode(RecurringExpenseRule.self, from: Data("""
+        {"id":"x","description":"Diezmo","currency":"DOP","frequency":"monthly","starts_on":"2026-12-31","purpose":"payment",\(rest)}
+        """.utf8))
+    }
+    let share = try rule(#""amount":"1200.00","amount_type":"percent","income_percent":"10.00","amount_known":true"#)
+    XCTAssertEqual(share.amountText, "≈ " + Amount(value: 1200).text("DOP"))
+    XCTAssertTrue(share.detail.hasPrefix("10% de tus ingresos · Mensual"))
+    XCTAssertEqual(
+      try rule(#""amount":"0.00","amount_type":"percent","income_percent":"10.00","amount_known":false"#).amountText,
+      "Por calcular")
+    let fixed = try rule(#""amount":"1200.00","amount_type":"fixed""#)
+    XCTAssertNil(fixed.share)
+    XCTAssertEqual(fixed.amountText, Amount(value: 1200).text("DOP"))
+  }
+
   func testOnlyManualAndRecurringPendingPaymentsCanBeCancelled() throws {
     func bill(_ source: String?, _ remaining: Decimal) -> Payment {
       Payment(

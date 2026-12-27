@@ -35,6 +35,18 @@ private actor EditAPI: PottsAPI {
 }
 
 final class ProposalTests: XCTestCase {
+  func testSharesOfTheIncome() throws {
+    let args = """
+      {"starts_on":"2026-12-31","expenses":[{"description":"Diezmo","income_percent":"10"},{"description":"Ofrendas","income_percent":"5"}],"preview":{"month":"2026-12","income":[],"amounts":["200.00",null]}}
+      """
+    let rows = try decodeProposal("percent_expenses", "null", state: "pending", args: args).rows(data: nil)
+    XCTAssertEqual(rows.map(\.label), ["Diezmo", "Ofrendas", "Primer pago", "Se calcula con"])
+    XCTAssertEqual(rows[0].value, "10% · ≈ " + Amount(value: 200).text("DOP"))
+    XCTAssertEqual(rows[1].value, "5%")
+    let done = try decodeProposal("percent_expenses", #"[{"id":"x","amount":"0.00"}]"#, args: args)
+    XCTAssertEqual(done.receipt(name: "Ana", data: nil)?.destination, .commitments)
+  }
+
   func testNameChangeShowsWhatIsRemoved() throws {
     let json = """
       {"proposal_id":"\(UUID())","state":"proposed","operation":"edit_transaction","args":{"target_id":"\(UUID())","merchant":"Tienda Verde","description":null},"references":{"target_id":"Compra · DOP 90"}}

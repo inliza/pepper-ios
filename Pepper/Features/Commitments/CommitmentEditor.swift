@@ -11,20 +11,31 @@ struct CommitmentDraft {
   var savings = false
   var subscription = false
   var variable = false
+  /// Follows the income of each month instead of having its own amount.
+  var share = false
+  var percent = ""
   var categoryID = ""
+
+  /// A share is monthly, in pesos and never savings.
+  var isShare: Bool { share && cadence == .monthly && !savings }
 
   var path: String { cadence == nil ? "overview/commitments" : "schedules/expenses" }
 
   func payload(requestID: String, now: Date = .now) -> [String: String]? {
     let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
     let day = ProductDraft.day(date)
-    guard let value = ProductDraft.decimal(amount, positive: true),
-      (1...150).contains(text.utf16.count)
-    else { return nil }
+    guard (1...150).contains(text.utf16.count) else { return nil }
     var body = [
-      "description": text, "amount": value, "currency": currency,
+      "description": text, "currency": isShare ? "DOP" : currency,
       "purpose": savings ? "savings" : "payment", "external_id": "pepper-bill:" + requestID,
     ]
+    if isShare {
+      guard let percent = IncomeShare.percent(percent) else { return nil }
+      body["income_percent"] = percent
+    } else {
+      guard let value = ProductDraft.decimal(amount, positive: true) else { return nil }
+      body["amount"] = value
+    }
     guard let cadence else {
       body["due_date"] = day
       return body
@@ -38,7 +49,7 @@ struct CommitmentDraft {
     }
     if !savings {
       body["expense_type"] = subscription ? "subscription" : "fixed"
-      body["amount_type"] = variable ? "variable" : "fixed"
+      body["amount_type"] = isShare ? "percent" : variable ? "variable" : "fixed"
       if !categoryID.isEmpty { body["category_id"] = categoryID }
     }
     return body
@@ -116,19 +127,23 @@ struct CommitmentEditor: View {
       title: title, action: title, saving: saving,
       disabled: payload == nil, message: error, submit: { Task { await submit() } }
     ) {
-      PepperAmount(
-        label: draft.cadence != nil && draft.variable && !draft.savings ? "Monto estimado" : "Monto",
-        currency: draft.currency, amount: $draft.amount
-      ).padding(.bottom, 12)
+      if !draft.isShare {
+        PepperAmount(
+          label: draft.cadence != nil && draft.variable && !draft.savings ? "Monto estimado" : "Monto",
+          currency: draft.currency, amount: $draft.amount
+        ).padding(.bottom, 12)
+      }
       PepperRow(label: "Concepto") {
         TextField(draft.savings ? "Fondo de emergencia" : "Electricidad", text: $draft.description)
           .accessibilityLabel("Concepto")
       }
-      PepperRow(label: "Moneda") {
-        Picker("Moneda", selection: $draft.currency) {
-          Text("DOP").tag("DOP")
-          Text("USD").tag("USD")
-        }.labelsHidden()
+      if !draft.isShare {
+        PepperRow(label: "Moneda") {
+          Picker("Moneda", selection: $draft.currency) {
+            Text("DOP").tag("DOP")
+            Text("USD").tag("USD")
+          }.labelsHidden()
+        }
       }
       PepperRow(label: "Para") {
         Picker("Para", selection: $draft.savings) {
@@ -164,6 +179,12 @@ struct CommitmentEditor: View {
     .onChange(of: draft.cadence) {
       if draft.cadence == nil { draft.end = nil } else { draft.date = max(draft.date, today) }
     }
+    .onChange(of: draft.share) {
+      // The month's income is complete at its end. The date can still be changed.
+      if draft.isShare, ProductDraft.day(draft.date) == ProductDraft.day(today) {
+        draft.date = ExpenseCalendar().endOfMonth
+      }
+    }
     .onChange(of: draft.date) { if let end = draft.end, end < draft.date { draft.end = draft.date } }
     .task {
       categories = (await model.repository.expenseReferenceData().categories ?? [])
@@ -180,8 +201,15 @@ struct CommitmentEditor: View {
           ExpenseCategoryPicker(categories: categories, selection: $draft.categoryID)
         }
       }
-      Toggle("El monto cambia en cada factura", isOn: $draft.variable).frame(minHeight: 52)
-      Divider()
+      if draft.cadence == .monthly {
+        Toggle("Es un % de mis ingresos", isOn: $draft.share).frame(minHeight: 52)
+        Divider()
+        if draft.share { IncomeShareField(percent: $draft.percent) }
+      }
+      if !draft.isShare {
+        Toggle("El monto cambia en cada factura", isOn: $draft.variable).frame(minHeight: 52)
+        Divider()
+      }
       Toggle("Es una suscripción", isOn: $draft.subscription).frame(minHeight: 52)
       Divider()
     }

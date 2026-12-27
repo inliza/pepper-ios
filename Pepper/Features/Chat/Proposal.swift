@@ -138,6 +138,12 @@ extension PottsDecision {
       receipt.incomeNote = created
       return receipt
     }
+    if operation == "percent_expenses" || args?.str("amount_type") == "percent" && operation == "recurring_expense" {
+      // Their amount is calculated, so there is no figure to repeat here.
+      return PottsReceipt(
+        message: message("Popps calculará el monto con cada ingreso."), button: "Ver pagos",
+        destination: .commitments)
+    }
     let fallback = PottsReceipt(message: message("Los cambios están guardados."))
     // Setting money aside changes an account and has no id of its own.
     let changed = operation == "hold_funds" ? args?.str("account_id") : nil
@@ -283,7 +289,7 @@ extension PottsDecision {
       : operation == "create_account" ? PottsKind.accounts[kind] : nil
   }
   static let other: Set<String> = Set(
-    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation hold_funds apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_transaction edit_recurring_income edit_recurring_expense"
+    "exchange_rate savings identity inbox_review reconcile_balance reconcile_card create_category rename_category confirm_bill loan_end recurring_expense percent_expenses stop_expense loan_schedule card_policy card_schedule confirm_statement generate_schedule create_party split_deposit classify_deposit opening_allocation hold_funds apply_custody snapshot create_commitment cancel_commitment payslip recurring_income stop_income create_budget approve_changes create_scenario copy_scenario simulate categorize undo_transaction edit_transaction edit_recurring_income edit_recurring_expense"
       .split(separator: " ").map(String.init))
   var currency: String { args?.firstBalance.str("currency") ?? "" }
   func rows(data: Dashboard?) -> [PottsRow] {
@@ -302,6 +308,26 @@ extension PottsDecision {
       return [PottsRow("target_id", "Movimiento", references?["target_id"] ?? "Movimiento")]
         + [("merchant", "Comercio", "Sin comercio"), ("description", "Concepto", "Sin concepto")]
         .filter { a[$0.0] != nil }.map { PottsRow($0.0, $0.1, a.str($0.0) ?? $0.2) }
+    }
+    if operation == "percent_expenses" {
+      let preview = a["preview"]?.fields
+      func items(_ value: PottsValue?) -> [PottsValue] {
+        if case .array(let list) = value { return list }
+        return []
+      }
+      let amounts = items(preview?["amounts"])
+      return items(a["expenses"]).enumerated().compactMap { index, item in
+        guard let share = item.fields, let percent = share.number("income_percent") else { return nil }
+        // Null when an income has no exchange rate, zero when there is no income yet.
+        let amount = amounts.indices.contains(index) ? ["v": amounts[index]].number("v") : nil
+        return PottsRow(
+          "share" + String(index), share.str("description") ?? "Gasto",
+          IncomeShare.label(percent)
+            + (amount.map { $0 > 0 ? " · ≈ " + Amount(value: $0).text("DOP") : "" } ?? ""))
+      } + [
+        PottsRow("starts_on", "Primer pago", LocalDay.text(a.str("starts_on") ?? "")),
+        PottsRow("base", "Se calcula con", "Tus ingresos del mes"),
+      ]
     }
     if operation == "hold_funds" {
       let who = references?["party_id"] ?? a.str("party_name") ?? "otra persona"
@@ -377,7 +403,8 @@ extension PottsDecision {
       "ends_on": "Fin", "reason": "Motivo", "closing_day": "Día de corte",
       "pay_day": "Día de cobro", "second_day": "Segundo día",
       "weekday": "Día de la semana",
-      "payment_day": "Día de pago", "annual_rate": "Tasa anual", "next_due_date": "Próximo pago",
+      "payment_day": "Día de pago", "annual_rate": "Tasa anual",
+      "income_percent": "% de tus ingresos", "next_due_date": "Próximo pago",
       "last_due_date": "Última cuota", "day_of_month": "Día del mes", "frequency": "Frecuencia",
       "expense_type": "Tipo de gasto", "amount_type": "Importe", "action": "Acción",
       "expected_on": "Fecha prevista", "title": "Título", "rate": "Pesos por unidad", "month": "Mes", "year": "Año",
@@ -395,6 +422,7 @@ extension PottsDecision {
       if let label, UUID(uuidString: label) == nil, let title = titles[key] {
         let translations = [
           "monthly": "Mensual", "yearly": "Anual", "fixed": "Fijo", "variable": "Variable",
+          "percent": "% de tus ingresos",
           "utility": "Servicio", "subscription": "Suscripción", "third_party": "Tercero",
           "personal": "Propio", "pending": "Por identificar", "bank": "Banco", "cash": "Efectivo",
           "credit_card": "Tarjeta", "loan": "Préstamo",

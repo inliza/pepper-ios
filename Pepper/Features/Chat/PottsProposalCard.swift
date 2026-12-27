@@ -138,6 +138,7 @@ struct PottsProposalCard: View {
     "hold_funds": "¿Separamos este dinero?",
     "create_commitment": "¿Programamos este pago?",
     "recurring_expense": "¿Programamos este gasto?",
+    "percent_expenses": "¿Los programamos según tus ingresos?",
   ]
   @ViewBuilder func line(_ row: PottsRow, editable: Bool) -> some View {
     let hero = row.id == "amount"

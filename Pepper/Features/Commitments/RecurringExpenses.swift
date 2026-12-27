@@ -6,6 +6,21 @@ struct RecurringExpenseRule: Decodable, Identifiable, Sendable {
   let next_due_date, ends_on, stopped_at, effective_on: String?
   let purpose, amount_type: String
   let expense_type, category_id: String?
+  let income_percent: Amount?
+  /// False while an income has no exchange rate.
+  let amount_known: Bool?
+
+  /// Present when it follows the income.
+  var share: Decimal? { amount_type == "percent" ? income_percent?.value : nil }
+  var amountText: String {
+    guard share != nil else { return amount.text(currency) }
+    return amount_known == false || amount.value <= 0 ? "Por calcular" : "≈ " + amount.text(currency)
+  }
+  var detail: String {
+    (share.map { IncomeShare.label($0) + " de tus ingresos · " } ?? "")
+      + (isSubscription ? "Suscripción · " : "") + cadence
+      + (next_due_date.map { " · Próximo " + LocalDay.text($0) } ?? "")
+  }
 
   var isSubscription: Bool { expense_type == "subscription" }
   /// What to send when that changes. An older "utility" stays unless it becomes a subscription.
@@ -51,8 +66,8 @@ struct RecurringExpenses: View {
                 editing = rule
               } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                  LabeledContent(rule.description, value: rule.amount.text(rule.currency))
-                  Text((rule.isSubscription ? "Suscripción · " : "") + rule.cadence + (rule.next_due_date.map { " · Próximo " + LocalDay.text($0) } ?? ""))
+                  LabeledContent(rule.description, value: rule.amountText)
+                  Text(rule.detail)
                     .font(.footnote).foregroundStyle(Color.welcomeCaption)
                   if let date = rule.effective_on, date > ProductDraft.day(.now) {
                     Text("Cambio desde " + LocalDay.text(date)).font(.footnote).foregroundStyle(Color.pepper)
@@ -161,12 +176,12 @@ private struct ExpenseTermsPatch: Encodable, Sendable {
   let effective_on: String
   let description, amount, frequency: String?
   let changingEnd: Bool
-  let amount_type, expense_type, next_due_date, ends_on: String?
+  let amount_type, income_percent, expense_type, next_due_date, ends_on: String?
   /// Empty removes the category.
   let category: String?
 
   private enum CodingKeys: String, CodingKey {
-    case description, amount, frequency, amount_type, expense_type, category_id, next_due_date
+    case description, amount, frequency, amount_type, income_percent, expense_type, category_id, next_due_date
     case ends_on, effective_on
   }
   func encode(to encoder: Encoder) throws {
@@ -176,6 +191,7 @@ private struct ExpenseTermsPatch: Encodable, Sendable {
     try body.encodeIfPresent(frequency, forKey: .frequency)
     try body.encode(effective_on, forKey: .effective_on)
     try body.encodeIfPresent(amount_type, forKey: .amount_type)
+    try body.encodeIfPresent(income_percent, forKey: .income_percent)
     try body.encodeIfPresent(expense_type, forKey: .expense_type)
     if let category { try body.encode(category.isEmpty ? nil : category, forKey: .category_id) }
     try body.encodeIfPresent(next_due_date, forKey: .next_due_date)
@@ -191,6 +207,8 @@ struct RecurringExpenseEditor: View {
   @State private var amount: String
   @State private var cadence: ExpenseCadence
   @State private var variable: Bool
+  @State private var share: Bool
+  @State private var percent: String
   @State private var subscription: Bool
   @State private var categoryID: String
   @State private var categories: [ExpenseCategory] = []
@@ -208,7 +226,11 @@ struct RecurringExpenseEditor: View {
     self.repository = repository
     self.saved = saved
     _description = State(initialValue: rule.description)
-    _amount = State(initialValue: NSDecimalNumber(decimal: rule.amount.value).stringValue)
+    // The amount of a share is calculated, so there is none to edit.
+    _amount = State(
+      initialValue: rule.share == nil ? NSDecimalNumber(decimal: rule.amount.value).stringValue : "")
+    _share = State(initialValue: rule.share != nil)
+    _percent = State(initialValue: rule.share.map { NSDecimalNumber(decimal: $0).stringValue } ?? "")
     _cadence = State(initialValue: ExpenseCadence(rawValue: rule.frequency) ?? .monthly)
     _variable = State(initialValue: rule.amount_type == "variable")
     _subscription = State(initialValue: rule.isSubscription)
@@ -222,6 +244,11 @@ struct RecurringExpenseEditor: View {
     _end = State(initialValue: rule.ends_on.flatMap { PottsDecision.date($0 + "T12:00:00-04:00") } ?? .now)
   }
 
+  private var canShare: Bool {
+    rule.purpose != "savings" && rule.currency == "DOP" && cadence == .monthly
+  }
+  private var isShare: Bool { share && canShare }
+
   private var patch: ExpenseTermsPatch? {
     let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
     let ending = hasEnd ? ProductDraft.day(end) : nil
@@ -229,25 +256,28 @@ struct RecurringExpenseEditor: View {
     let newDate = changeDate || cadence.rawValue != rule.frequency ? ProductDraft.day(next) : nil
     let start = newDate ?? rule.starts_on
     guard !text.isEmpty, text.count <= 150,
-      let value = ProductDraft.decimal(amount, positive: true),
+      let value = isShare ? IncomeShare.percent(percent) : ProductDraft.decimal(amount, positive: true),
       ending.map({ $0 >= start }) ?? true,
       date >= ProductDraft.day(.now), newDate.map({ $0 >= date }) ?? true
     else { return nil }
     let changedDescription = rule.description != text ? text : nil
-    let changedAmount = NSDecimalNumber(decimal: rule.amount.value).stringValue
+    let before = isShare ? rule.share : rule.share == nil ? rule.amount.value : nil
+    let changedValue = before.map { NSDecimalNumber(decimal: $0).stringValue }
       != NSDecimalNumber(string: value).stringValue ? value : nil
+    let changedAmount = isShare ? nil : changedValue
+    let changedPercent = isShare ? changedValue : nil
     let changedFrequency = cadence.rawValue != rule.frequency ? cadence.rawValue : nil
-    let type = variable ? "variable" : "fixed"
+    let type = isShare ? "percent" : variable ? "variable" : "fixed"
     let changedType = rule.purpose != "savings" && type != rule.amount_type ? type : nil
     let changedKind = rule.purpose != "savings" ? rule.type(subscription: subscription) : nil
     let changedCategory = categoryID != rule.category_id ?? "" ? categoryID : nil
     let changeEnd = rule.ends_on != ending
-    guard changedDescription != nil || changedAmount != nil || changedFrequency != nil ||
+    guard changedDescription != nil || changedValue != nil || changedFrequency != nil ||
       changedType != nil || changedKind != nil || changedCategory != nil || newDate != nil || changeEnd
     else { return nil }
     return ExpenseTermsPatch(effective_on: date, description: changedDescription,
       amount: changedAmount, frequency: changedFrequency, changingEnd: changeEnd,
-      amount_type: changedType, expense_type: changedKind, next_due_date: newDate, ends_on: ending,
+      amount_type: changedType, income_percent: changedPercent, expense_type: changedKind, next_due_date: newDate, ends_on: ending,
       category: changedCategory)
   }
 
@@ -258,8 +288,10 @@ struct RecurringExpenseEditor: View {
       Text("Actualiza los pagos previstos. Los pagos registrados y las facturas confirmadas se conservan.")
         .font(.subheadline).foregroundStyle(Color.welcomeCaption)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
-      PepperAmount(label: variable ? "Monto base estimado" : "Monto por pago", currency: rule.currency,
-        amount: $amount).padding(.bottom, 12)
+      if !isShare {
+        PepperAmount(label: variable ? "Monto base estimado" : "Monto por pago", currency: rule.currency,
+          amount: $amount).padding(.bottom, 12)
+      }
       PepperRow(label: "Concepto") { TextField("Gasto recurrente", text: $description) }
       if rule.purpose != "savings" {
         if !categories.isEmpty {
@@ -267,13 +299,20 @@ struct RecurringExpenseEditor: View {
             ExpenseCategoryPicker(categories: categories, selection: $categoryID)
           }
         }
-        Toggle("El monto cambia en cada factura", isOn: $variable).frame(minHeight: 48)
-        if variable {
-          Text("Popps estima el pago con las últimas facturas confirmadas, si las hay.")
-            .font(.footnote).foregroundStyle(Color.welcomeCaption)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
+        if canShare {
+          Toggle("Es un % de mis ingresos", isOn: $share).frame(minHeight: 48)
+          Divider()
+          if share { IncomeShareField(percent: $percent) }
         }
-        Divider()
+        if !isShare {
+          Toggle("El monto cambia en cada factura", isOn: $variable).frame(minHeight: 48)
+          if variable {
+            Text("Popps estima el pago con las últimas facturas confirmadas, si las hay.")
+              .font(.footnote).foregroundStyle(Color.welcomeCaption)
+              .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
+          }
+          Divider()
+        }
         Toggle("Es una suscripción", isOn: $subscription).frame(minHeight: 48)
         Divider()
       }

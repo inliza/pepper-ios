@@ -667,6 +667,56 @@ extension PepperUITests {
 }
 
 extension PepperUITests {
+  @MainActor func testExpenseThatFollowsTheIncome() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+    app.launchEnvironment["PEPPER_TEST_RECURRING_EXPENSES"] = """
+      {"expenses":[{"id":"diezmo","description":"Diezmo","currency":"DOP","frequency":"monthly","starts_on":"2026-12-31","next_due_date":"2027-01-31","amount":"1200.00","purpose":"payment","amount_type":"percent","income_percent":"10.00","amount_known":true,"expense_type":"fixed"}]}
+      """
+    func shot(_ name: String) {
+      let picture = XCTAttachment(screenshot: app.screenshot())
+      picture.name = name
+      picture.lifetime = .keepAlways
+      add(picture)
+    }
+    app.launch()
+    if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+    openMovements("Gastos", app)
+    app.buttons["Gastos recurrentes"].tap()
+    let expense = app.buttons["editExpense-diezmo"]
+    XCTAssertTrue(expense.waitForExistence(timeout: 5))
+    shot("Lista con porcentaje")
+    expense.tap()
+    let save = app.buttons["Guardar cambios"]
+    XCTAssertTrue(save.waitForExistence(timeout: 5))
+    XCTAssertFalse(save.isEnabled)
+    let percent = app.textFields["Porcentaje de tus ingresos"]
+    XCTAssertEqual(percent.value as? String, "10")
+    XCTAssertFalse(app.switches["El monto cambia en cada factura"].exists)
+    percent.tap()
+    percent.typeText("12.5")
+    XCTAssertEqual(percent.value as? String, "12.5")
+    XCTAssertTrue(save.isEnabled)
+    shot("Editar porcentaje")
+    app.buttons["Cerrar"].tap()
+
+    app.buttons["Agregar gasto recurrente"].firstMatch.tap()
+    let share = app.switches["Es un % de mis ingresos"]
+    XCTAssertTrue(share.waitForExistence(timeout: 5))
+    app.textFields["Concepto"].tap()
+    app.textFields["Concepto"].typeText("Ofrendas\n")
+    if !share.isHittable { app.swipeUp() }
+    share.switches.firstMatch.tap()
+    XCTAssertFalse(app.switches["El monto cambia en cada factura"].exists)
+    XCTAssertTrue(percent.waitForExistence(timeout: 5))
+    if !percent.isHittable { app.swipeUp() }
+    percent.tap()
+    percent.typeText("5")
+    XCTAssertTrue(app.buttons.matching(identifier: "Agregar gasto recurrente").allElementsBoundByIndex.last?.isEnabled == true)
+    shot("Agregar porcentaje")
+    app.terminate()
+  }
+
   @MainActor func testOpenRecurringExpenseEditor() {
     let app = XCUIApplication()
     app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
