@@ -143,6 +143,36 @@ final class BudgetUITests: XCTestCase {
     wait(for: [XCTNSPredicateExpectation(predicate: back, object: pepper)], timeout: 5)
   }
 
+  /// The end of each tab stays above the menu, also after the keyboard was open in the chat.
+  @MainActor func testTabsEndAboveTheMenuAfterTyping() {
+    let app = launch()
+    let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Bandeja al día'")).firstMatch
+    func endsAboveMenu(_ moment: String) {
+      for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+      capture("Final de Inicio " + moment, app)
+      XCTAssertLessThanOrEqual(last.frame.maxY, app.menu.frame.minY, moment)
+      for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+    }
+    endsAboveMenu("al abrir")
+    for moment in ["tras escribir", "tras escribir otra vez"] {
+      app.buttons["Abrir Pepper"].tap()
+      let field = app.descendants(matching: .any).matching(
+        NSPredicate(format: "elementType IN {49, 52}")
+      ).firstMatch
+      XCTAssertTrue(field.waitForExistence(timeout: 5))
+      field.tap()
+      field.typeText("Hola")
+      app.buttons["Cerrar Pepper"].tap()
+      XCTAssertTrue(app.buttons["Abrir Pepper"].waitForExistence(timeout: 5))
+      endsAboveMenu(moment)
+    }
+    app.menu.buttons["Presupuesto"].firstMatch.tap()
+    let goal = app.buttons["budgetGoal"].firstMatch
+    for _ in 0..<5 { app.swipeUp(velocity: .fast) }
+    capture("Final de Presupuesto", app)
+    XCTAssertLessThanOrEqual(goal.frame.maxY, app.menu.frame.minY)
+  }
+
   @MainActor private func reach(_ element: XCUIElement, _ app: XCUIApplication) {
     // The tab bar covers the end of the screen, so an element there cannot be tapped yet.
     let limit = app.menu.frame.minY

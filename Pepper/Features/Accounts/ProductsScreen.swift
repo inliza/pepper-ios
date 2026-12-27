@@ -124,7 +124,7 @@ struct ProductsScreen: View {
       }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 22)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .ownHeader("Productos")
+    .clearsMenu().ownHeader("Productos")
     .refreshable { await model.reload() }
     .safeAreaInset(edge: .top, spacing: 0) {
       TransactionUndoBanner(undo: notice) {}.padding(.horizontal, 20)
@@ -234,7 +234,8 @@ private struct ProductRow: View {
       layout {
         LetterTile(text: account.badge)
         VStack(alignment: .leading, spacing: 2) {
-          Text(account.titled).rowName()
+          // A long amount leaves little room beside it.
+          Text(account.titled).rowName(lines: 3)
           if !detail.isEmpty {
             Text(detail).font(.footnote).monospacedDigit().foregroundStyle(Color.welcomeCaption)
           }
@@ -245,25 +246,22 @@ private struct ProductRow: View {
             Text(account.debt.map { Amount(value: $0).text(account.currency) } ?? account.amountLabel)
               .accessibilityLabel(account.amountLabel)
           }
-        }.monospacedDigit()
+        }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
         if !size.isAccessibilitySize {
           Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
             .accessibilityHidden(true)
         }
       }
       ForEach(data.currencies(of: account), id: \.key) { account in
-        if let limit = account.credit_limit, let debt = account.debt, limit.value > 0 {
-          BudgetBar(fraction: MonthBudget.fraction(debt, of: limit.value), over: debt > limit.value)
-        }
+        if let credit = CardCredit(account) { CardCreditBar(credit: credit) }
       }
     }.frame(minHeight: 48).contentShape(Rectangle()).accessibilityElement(children: .combine)
   }
 
   private var detail: String {
     switch account.kind {
-    case "credit_card":
-      let limits = data.limits(of: account)
-      return limits.isEmpty ? "" : "Límite " + limits
+    // Each bar says how much of its limit is left.
+    case "credit_card": return ""
     case "loan":
       guard let loan = data.loan(account) else { return "Completa sus cuotas" }
       return "Cuota de " + loan.fee.text(account.currency)
@@ -280,6 +278,48 @@ private struct ProductRow: View {
         return "≈ " + Amount(value: rounded).text("DOP")
       }
       return data.bank(of: account).flatMap { $0 == account.name ? nil : $0 } ?? ""
+    }
+  }
+}
+
+/// What is left of the limit of a card in one currency.
+struct CardCredit {
+  enum Level { case plenty, half, low }
+  let left, limit: Decimal
+  let currency: String
+
+  init?(_ card: Wallet) {
+    guard let limit = card.credit_limit?.value, let debt = card.debt, limit > 0 else { return nil }
+    self.limit = limit
+    left = limit - debt
+    currency = card.currency
+  }
+  /// Full while nothing is owed, empty when nothing is left.
+  var fraction: Double { min(1, max(0, NSDecimalNumber(decimal: left / limit).doubleValue)) }
+  var level: Level { left * 5 < limit ? .low : left * 2 <= limit ? .half : .plenty }
+  var text: String {
+    let whole = Amount(value: limit).text(currency)
+    return left < 0
+      ? "Te pasaste por " + Amount(value: -left).text(currency) + " · límite " + whole
+      : "Te quedan " + Amount(value: left).text(currency) + " de " + whole
+  }
+}
+
+private struct CardCreditBar: View {
+  let credit: CardCredit
+
+  private var color: Color {
+    switch credit.level {
+    case .plenty: .pepper
+    case .half: .pepperGold
+    case .low: .pepperRed
+    }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      BudgetBar(fraction: credit.fraction, color: color, track: .pepperLine)
+      Text(credit.text).font(.footnote).monospacedDigit()
+        .foregroundStyle(credit.left < 0 ? Color.pepperError : Color.welcomeCaption)
     }
   }
 }

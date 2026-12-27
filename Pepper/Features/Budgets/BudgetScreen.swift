@@ -57,7 +57,7 @@ struct BudgetScreen: View {
       }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 22)
     }
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
-    .ownHeader("Presupuesto")
+    .clearsMenu().ownHeader("Presupuesto")
     .refreshable { await model.reload() }
     .addSheet(
       "Agregar al presupuesto", isPresented: $choosing,

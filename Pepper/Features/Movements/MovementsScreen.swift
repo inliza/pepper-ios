@@ -26,7 +26,7 @@ struct MovementsScreen: View {
           store: incomes, model: model, filter: $filter,
           ask: { ask("Quiero programar un ingreso recurrente") })
       }
-    }.ownHeader("Movimientos")
+    }.clearsMenu().ownHeader("Movimientos")
   }
 }
 

@@ -29,6 +29,47 @@ final class ProductEditTests: XCTestCase {
     XCTAssertNotNil(draft.arguments, "a paid loan can be left at zero")
   }
 
+  func testCardBarShowsWhatIsLeft() throws {
+    func credit(_ left: String) throws -> CardCredit {
+      try XCTUnwrap(CardCredit(try wallet(
+        #"{"id":"c","name":"Azul","kind":"credit_card","currency":"DOP","balance":"\#(left)","credit_limit":"1000"}"#)))
+    }
+    for (left, fraction, level) in [
+      ("1000", 1, CardCredit.Level.plenty), ("501", 0.501, .plenty), ("500", 0.5, .half),
+      ("200", 0.2, .half), ("199", 0.199, .low), ("0", 0, .low), ("-50", 0, .low),
+    ] {
+      let card = try credit(left)
+      XCTAssertEqual(card.fraction, fraction, accuracy: 0.0001, left)
+      XCTAssertEqual(card.level, level, left)
+    }
+    XCTAssertEqual(try credit("250").text, "Te quedan RD$250 de RD$1,000")
+    XCTAssertEqual(try credit("-50").text, "Te pasaste por RD$50 · límite RD$1,000")
+    XCTAssertNil(CardCredit(try wallet(
+      #"{"id":"b","name":"Diaria","kind":"bank","currency":"DOP","balance":"1"}"#)))
+  }
+
+  func testLoanDayOffersTheNextInstalments() throws {
+    XCTAssertEqual(
+      LoanDay.options(31, upcoming: "2027-01-15", today: "2026-12-27"),
+      ["2027-01-31", "2027-02-28", "2027-03-31"])
+    XCTAssertEqual(
+      LoanDay.options(5, upcoming: "2026-12-15", today: "2026-12-10"),
+      ["2027-01-05", "2027-02-05", "2027-03-05"], "a day that already passed goes to the next month")
+    XCTAssertEqual(
+      LoanDay.options(30, upcoming: "2026-10-15", today: "2026-12-27").first, "2026-12-30",
+      "an overdue one does not bring back an older month")
+    let loan = try JSONDecoder().decode(LoanBody.self, from: Data(
+      #"{"account_id":"l","principal":"1","annual_rate":"1","installment":"1","next_due_date":"2027-02-28","last_due_date":null,"payment_day":31,"upcoming_due_date":"2027-03-31"}"#.utf8))
+    XCTAssertEqual(loan.day, 31)
+    XCTAssertEqual(loan.upcoming, "2027-03-31")
+    // A new loan does not send what the API only answers.
+    let created = LoanBody(
+      account_id: "l", principal: "1", annual_rate: "1", installment: "1", next_due_date: "2027-01-15",
+      last_due_date: nil)
+    XCTAssertFalse(String(decoding: try JSONEncoder().encode(created), as: UTF8.self).contains("payment_day"))
+    XCTAssertEqual(created.day, 15)
+  }
+
   func testCorrectionKeepsTheMoneyOfOthers() throws {
     let bank = try wallet(
       #"{"id":"b","name":"Diaria","kind":"bank","currency":"DOP","balance":"30000","personal_balance":"18000"}"#)

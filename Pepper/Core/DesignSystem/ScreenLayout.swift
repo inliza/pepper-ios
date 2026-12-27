@@ -124,13 +124,14 @@ extension View {
     navigationTitle(title).toolbar(.hidden, for: .navigationBar)
   }
 
-  /// Long names take a second line before they are cut.
-  func rowName() -> some View { modifier(RowName()) }
+  /// Long names take more lines before they are cut.
+  func rowName(lines: Int = 2) -> some View { modifier(RowName(lines: lines)) }
 }
 
 private struct RowName: ViewModifier {
+  let lines: Int
   @Environment(\.dynamicTypeSize) private var size
   func body(content: Content) -> some View {
-    content.lineLimit(size.isAccessibilitySize ? nil : 2)
+    content.lineLimit(size.isAccessibilitySize ? nil : lines)
   }
 }

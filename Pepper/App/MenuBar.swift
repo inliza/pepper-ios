@@ -22,8 +22,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-  /// For every screen opened inside a tab. The room a tab leaves for its menu does not reach what
-  /// its navigation opens, so the end of the screen would stay under it.
+  /// For every screen of a tab, its first one included. The menu floats over them: a safe area set
+  /// outside a navigation stack may not reach its scroll views, which would leave the end of the
+  /// screen under the menu.
   func clearsMenu() -> some View { modifier(ClearsMenu()) }
 }
 
@@ -41,7 +42,7 @@ private struct MenuBarInset: ViewModifier {
     content
       .environment(\.menuSpace, height)
       .toolbar(.hidden, for: .tabBar)
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      .overlay(alignment: .bottom) {
         if !keyboard {
           MenuBar(tab: $tab).onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
         }

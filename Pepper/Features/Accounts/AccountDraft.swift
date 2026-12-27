@@ -58,6 +58,33 @@ struct AccountBody: Encodable, Sendable {
 struct LoanBody: Codable, Sendable {
   let account_id, principal, annual_rate, installment, next_due_date: String
   let last_due_date: String?
+  /// Only read. The day survives a shorter month, and the upcoming one is the first not paid yet.
+  var payment_day: Int?
+  var upcoming_due_date: String?
+  var day: Int? { payment_day ?? Int(next_due_date.suffix(2)) }
+  var upcoming: String { upcoming_due_date ?? next_due_date }
+}
+
+/// The day a loan is paid each month. A shorter month uses its last day.
+enum LoanDay {
+  static func text(_ day: Int) -> String {
+    day == 31 ? "El último día de cada mes" : "El " + String(day) + " de cada mes"
+  }
+  /// The first instalments that could fall on a day, from the month of the next one not paid.
+  static func options(_ day: Int, upcoming: String, today: String, count: Int = 3) -> [String] {
+    let parts = max(upcoming.prefix(7), today.prefix(7)).split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 2, (1...31).contains(day) else { return [] }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+    return (0...count).compactMap { offset -> String? in
+      let month = parts[1] - 1 + offset
+      let (year, number) = (parts[0] + month / 12, month % 12 + 1)
+      guard let first = calendar.date(from: DateComponents(year: year, month: number)),
+        let length = calendar.range(of: .day, in: .month, for: first)?.count
+      else { return nil }
+      return String(format: "%04d-%02d-%02d", year, number, min(day, length))
+    }.filter { $0 >= today }.prefix(count).map { $0 }
+  }
 }
 
 struct Schedules: Decodable, Sendable {

@@ -73,6 +73,32 @@ final class ProductsUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["productsTotal"].label.contains("5,000"))
   }
 
+  @MainActor func testCardBarsAndLongAmounts() {
+    func card(_ id: String, _ name: String, _ left: String, _ currency: String = "DOP") -> String {
+      #"{"id":"\#(id)","name":"\#(name)","kind":"credit_card","currency":"\#(currency)","balance":"\#(left)","credit_limit":"100000","last_four_digits":"0002"}"#
+    }
+    let app = launch([
+      "PEPPER_TEST_ACCOUNTS": "[" + [
+        card("a", "Azul", "90000"), card("a", "Azul", "50000", "USD"), card("b", "Verde", "15000"),
+        card("c", "Roja", "-2500"),
+        #"{"id":"car","name":"Préstamo del carro nuevo","kind":"loan","currency":"DOP","balance":"-1234567.89"}"#,
+      ].joined(separator: ",") + "]"
+    ])
+    app.menu.buttons["Productos"].firstMatch.tap()
+    let over = app.buttons["product-cDOP"]
+    XCTAssertTrue(over.waitForExistence(timeout: 5))
+    XCTAssertTrue(over.label.contains("Te pasaste por RD$2,500"), over.label)
+    shot("Barras de tarjetas", app)
+    let original = XCUIDevice.shared.appearance
+    defer { XCUIDevice.shared.appearance = original }
+    XCUIDevice.shared.appearance = .dark
+    _ = app.staticTexts["no existe"].waitForExistence(timeout: 1.5)
+    shot("Barras de tarjetas en oscuro", app)
+    for _ in 0..<3 { app.swipeUp() }
+    shot("Final de Productos", app)
+    XCTAssertLessThanOrEqual(app.buttons["product-carDOP"].frame.maxY, app.menu.frame.minY)
+  }
+
   @MainActor func testMoneyOfOthers() {
     let app = launch([
       "PEPPER_TEST_CUSTODY": """
@@ -194,6 +220,7 @@ final class ProductsUITests: XCTestCase {
     XCTAssertTrue(card.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["product-cardUSD"].exists)
     XCTAssertTrue(card.label.contains("5,000") && card.label.contains("175"), card.label)
+    XCTAssertTrue(card.label.contains("Te quedan RD$55,000 de RD$60,000"), card.label)
     shot("Productos con dos monedas", app)
   }
 
@@ -225,6 +252,19 @@ final class ProductsUITests: XCTestCase {
     write("290000", in: "Lo que debes hoy", app)
     save("Guardar", app)
     waitFor("productAmount", "290,000", app)
+    XCTAssertTrue(option("Cambiar día de pago", app).label.contains("El 15 de cada mes"))
+    open("Cambiar día de pago", app)
+    XCTAssertTrue(app.buttons["Guardar día"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Guardar día"].isEnabled)
+    app.buttons.matching(NSPredicate(format: "label CONTAINS 'Se paga el día' OR value == '15'")).firstMatch.tap()
+    let last = app.buttons["31 o último"]
+    for _ in 0..<6 where !last.exists || !last.isHittable { app.swipeUp() }
+    last.tap()
+    shot("Día de pago del préstamo", app)
+    save("Guardar día", app)
+    XCTAssertTrue(app.staticTexts["Día de pago cambiado."].waitForExistence(timeout: 5))
+    XCTAssertTrue(option("Cambiar día de pago", app).label.contains("El último día de cada mes"))
+    shot("Préstamo con otro día", app)
     open("Ver la cuota", app)
     XCTAssertTrue(app.menu.buttons["Presupuesto"].firstMatch.isSelected)
   }

@@ -142,7 +142,7 @@ private struct PottsLauncher: ViewModifier {
         }.accessibilityHidden(true)
       }
       .onAppear { away = false }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
+      .overlay(alignment: .bottom) {
         if !hidden && !keyboard && !presented {
           HStack {
             Spacer()
@@ -150,6 +150,7 @@ private struct PottsLauncher: ViewModifier {
           }
           .padding(.trailing, 18).padding(.vertical, 10)
           .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+          .padding(.bottom, menuSpace)
           .offset(y: away ? 130 : 0).opacity(away ? 0 : 1)
           .animation(reduceMotion ? nil : .spring(duration: 0.32), value: away)
           .animation(reduceMotion ? nil : .spring(duration: 0.5), value: greeting)

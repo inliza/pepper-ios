@@ -13,6 +13,8 @@ extension Color {
     static let pepper = adaptive(0x0F7F56, 0x2FD39B)
     static let pepperGreen = adaptive(0x0F7F56, 0x0F7F56)
     static let pepperGold = adaptive(0xF5B83D, 0xF5B83D)
+    /// Fills the bar of a card with little left. Text uses pepperError, which reads better.
+    static let pepperRed = adaptive(0xD13438, 0xF0484E)
     static let pepperMint = adaptive(0xE6FAF2, 0x202C28)
     static let pepperHomeSurface = adaptive(0xFFFFFF, 0x121917)
     static let pepperChartSurface = adaptive(0xE6FAF2, 0x202C28)

@@ -150,6 +150,20 @@ extension DashboardRepository {
     }
   }
 
+  func setLoanDay(_ day: Int, next: String, for loan: LoanBody) async throws {
+    #if DEBUG && targetEnvironment(simulator)
+      if await DemoProducts.loanDay(day, next: next, for: loan) { return }
+    #endif
+    struct Change: Encodable {
+      let payment_day: Int
+      let next_due_date: String
+    }
+    let token = try await PepperSession.shared.bearer()
+    _ = try await api.financeData(
+      "schedules/loans/" + loan.account_id, bearer: token,
+      payload: try JSONEncoder().encode(Change(payment_day: day, next_due_date: next)), method: "PATCH")
+  }
+
   func setCardDates(_ dates: CardDates, replacing: Bool) async throws {
     #if DEBUG && targetEnvironment(simulator)
       if await DemoProducts.dates(dates) { return }
@@ -424,6 +438,53 @@ struct CardDatesSheet: View {
   }
 }
 
+/// Moves the instalments that are not paid yet to another day of the month.
+struct LoanDaySheet: View {
+  let model: DashboardModel
+  let loan: LoanBody
+  let saved: (String) -> Void
+  @State private var day: Int
+  @State private var next = ""
+
+  init(model: DashboardModel, loan: LoanBody, saved: @escaping (String) -> Void) {
+    self.model = model
+    self.loan = loan
+    self.saved = saved
+    _day = State(initialValue: loan.day ?? 1)
+  }
+
+  private var options: [String] {
+    LoanDay.options(day, upcoming: loan.upcoming, today: ProductDraft.day(.now))
+  }
+  private var chosen: String { options.contains(next) ? next : options.first ?? "" }
+
+  var body: some View {
+    ProductEditSheet(
+      title: "Día de pago", action: "Guardar día",
+      valid: !chosen.isEmpty && (day != loan.day || chosen != loan.upcoming),
+      save: { try await model.repository.setLoanDay(day, next: chosen, for: loan) },
+      saved: { saved("Día de pago cambiado.") }, model: model
+    ) {
+      PepperRow(label: "Se paga el día") {
+        Picker("Se paga el día", selection: $day) {
+          ForEach(1...31, id: \.self) { Text($0 == 31 ? "31 o último" : String($0)).tag($0) }
+        }.labelsHidden()
+      }
+      PepperRow(label: "Próxima cuota") {
+        Picker("Próxima cuota", selection: Binding(get: { chosen }, set: { next = $0 })) {
+          ForEach(options, id: \.self) {
+            Text(LocalDay.text($0, format: "d MMM yyyy").lowercased()).tag($0)
+          }
+        }.labelsHidden()
+      }
+      SheetNote(
+        day > 28
+          ? "En los meses más cortos se paga el último día. Las cuotas que ya pagaste no cambian."
+          : "Las cuotas que ya pagaste no cambian.")
+    }
+  }
+}
+
 /// A payment to a card that has no statement waiting for it.
 struct CardPaymentSheet: View {
   let model: DashboardModel
@@ -502,7 +563,15 @@ struct CardPaymentSheet: View {
         row["personal_balance"] = NSDecimalNumber(decimal: own).stringValue
       }
     }
-    static var loans: [LoanBody] { decode(read("PEPPER_TEST_LOANS")) ?? [] }
+    private(set) static var loans: [LoanBody] = decode(read("PEPPER_TEST_LOANS")) ?? []
+    static func loanDay(_ day: Int, next: String, for loan: LoanBody) -> Bool {
+      guard active, let i = loans.firstIndex(where: { $0.account_id == loan.account_id }) else {
+        return false
+      }
+      loans[i].payment_day = day
+      loans[i].upcoming_due_date = next
+      return true
+    }
 
     private static func read(_ key: String) -> Any {
       let json = ProcessInfo.processInfo.environment[key] ?? "[]"

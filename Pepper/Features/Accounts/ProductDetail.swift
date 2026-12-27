@@ -4,7 +4,7 @@ import SwiftUI
 struct ProductDetail: View {
   private enum Action: Identifiable {
     case pay(Wallet), bill(Payment), correct(Wallet), limit(Wallet), currency(String)
-    case held, dates, transfer, rename, institution, instalments
+    case held, dates, loanDay, transfer, rename, institution, instalments
     var id: String {
       switch self {
       case .bill(let bill): "bill-" + bill.id
@@ -85,6 +85,8 @@ struct ProductDetail: View {
     case .dates:
       CardDatesSheet(
         model: model, card: account, current: model.data?.cardDates(account), saved: saved)
+    case .loanDay:
+      if let loan = model.data?.loan(account) { LoanDaySheet(model: model, loan: loan, saved: saved) }
     case .transfer: TransferSheet(model: model, source: key, saved: saved)
     case .rename: RenameSheet(model: model, account: account, saved: saved)
     case .institution: InstitutionSheet(model: model, account: account, saved: saved)
@@ -169,12 +171,15 @@ struct ProductDetail: View {
         action = .dates
       }
     case "loan":
-      if data.loan(account) == nil {
+      if let loan = data.loan(account) {
+        option("Ver la cuota", "En Presupuesto, Deudas", "calendar") { jump(.debts) }
+        option("Cambiar día de pago", loan.day.map(LoanDay.text), "calendar.badge.clock") {
+          action = .loanDay
+        }
+      } else {
         option("Completar cuotas", "Monto original, tasa y fecha", "calendar.badge.plus") {
           action = .instalments
         }
-      } else {
-        option("Ver la cuota", "En Presupuesto, Deudas", "calendar") { jump(.debts) }
       }
       if account.balance != nil {
         option("Corregir lo que debes", "Si no coincide con tu banco", "equal") {
@@ -260,7 +265,11 @@ struct ProductDetail: View {
       BudgetLine()
       term("Tasa anual", (Decimal(string: loan.annual_rate) ?? 0).formatted() + " %")
       BudgetLine()
-      term("Primera cuota", LocalDay.text(loan.next_due_date, format: "d MMM yyyy").lowercased())
+      if let day = loan.day {
+        term("Día de pago", LoanDay.text(day))
+        BudgetLine()
+      }
+      term("Próxima cuota", LocalDay.text(loan.upcoming, format: "d MMM yyyy").lowercased())
       if let last = loan.last_due_date {
         BudgetLine()
         term("Última cuota", LocalDay.text(last, format: "d MMM yyyy").lowercased())

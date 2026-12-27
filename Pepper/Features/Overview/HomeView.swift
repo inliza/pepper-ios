@@ -60,6 +60,7 @@ struct HomeView: View {
       }
       .background(Color.pepperHomeSurface)
       .foregroundStyle(Color.ink)
+      .clearsMenu()
       .refreshable { await model.reload() }
       .onChange(of: phase) { _, next in if next == .active { Task { await model.reload() } } }
       .hidePotts(choosing || choosingProduct || profile || confirmLogout || editingRate || adding != nil || paying != nil)
