@@ -16,6 +16,8 @@ struct InboxView: View {
   @State private var filter = "pending"
   @State private var sheet: Sheet?
   @State private var discarding: BankAlert?
+  /// Nil while it is unknown: then nothing is offered.
+  @State private var mail: MailForwarding?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(dashboard: DashboardModel) {
@@ -54,12 +56,18 @@ struct InboxView: View {
         NavigationLink {
           MailForwardingView(api: dashboard.repository)
         } label: {
-          Image(systemName: "envelope.badge")
+          Image(systemName: mail?.working == false ? "envelope.badge" : "envelope")
         }.accessibilityLabel("Avisos por correo")
       }
     }
     .task(id: filter) { await model.show(filter) }
-    .refreshable { await model.load() }
+    // It also runs when coming back from setting it up.
+    .task { await checkMail() }
+    .refreshable {
+      async let list: Void = model.load()
+      async let status: Void = checkMail()
+      _ = await (list, status)
+    }
     .onChange(of: filter) { model.clearMessages() }
     .hidePotts(sheet != nil || discarding != nil)
     .sheet(item: $sheet) { item in
@@ -98,10 +106,18 @@ struct InboxView: View {
           : "Sin avisos en esta sección.")
           .foregroundStyle(Color.welcomeCaption).multilineTextAlignment(.center)
           .frame(maxWidth: .infinity).padding(.vertical, 20)
-        if filter == "pending" {
-          NavigationLink("Recibir avisos por correo") {
-            MailForwardingView(api: dashboard.repository)
-          }.font(.headline).foregroundStyle(Color.pepper).frame(maxWidth: .infinity, minHeight: 44)
+        if filter == "pending", let mail, mail.available {
+          if mail.working {
+            // The date may end in "p. m.", so nothing follows it.
+            Text("Tus avisos llegan solos por correo."
+              + (mail.receivedText.map { "\nÚltimo: " + $0 } ?? ""))
+              .font(.footnote).foregroundStyle(Color.welcomeCaption).multilineTextAlignment(.center)
+              .frame(maxWidth: .infinity).accessibilityIdentifier("mailWorking")
+          } else {
+            NavigationLink(mail.address == nil ? "Recibir avisos por correo" : "Terminar de configurar los avisos") {
+              MailForwardingView(api: dashboard.repository)
+            }.font(.headline).foregroundStyle(Color.pepper).frame(maxWidth: .infinity, minHeight: 44)
+          }
         }
       }
       ForEach(items) { alert in
@@ -119,6 +135,9 @@ struct InboxView: View {
     }
   }
 
+  private func checkMail() async {
+    if let next = try? await dashboard.repository.forwarding() { mail = next }
+  }
   private var discardShown: Binding<Bool> {
     Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })
   }

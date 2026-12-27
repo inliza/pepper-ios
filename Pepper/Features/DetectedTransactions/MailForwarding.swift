@@ -12,6 +12,9 @@ struct MailForwarding: Decodable, Equatable, Sendable {
   let last_received_at: String?
   let last_rejected_at: String?
 
+  /// The address exists and a notice of the bank already arrived.
+  var working: Bool { address != nil && last_received_at != nil }
+
   var confirmation: URL? {
     guard let url = gmail_link.flatMap(URL.init(string:)), url.scheme == "https",
       ["mail.google.com", "mail-settings.google.com"].contains(url.host())
@@ -131,9 +134,10 @@ final class MailForwardingModel {
   /// The link arrives on the first read after the address exists.
   actor DemoForwarding {
     static let shared = DemoForwarding()
-    private var address: String?
+    private var address = ProcessInfo.processInfo.environment["PEPPER_TEST_MAIL_ADDRESS"]
     private var link: String?
-    private var received: String?
+    private var received = ProcessInfo.processInfo.environment["PEPPER_TEST_MAIL_ADDRESS"] == nil
+      ? nil : ProcessInfo.processInfo.environment["PEPPER_TEST_MAIL_RECEIVED"]
 
     func answer(_ method: String) -> MailForwarding {
       switch method {

@@ -327,6 +327,29 @@ final class InboxUITests: XCTestCase {
     XCTAssertTrue(create.waitForExistence(timeout: 5))
   }
 
+  @MainActor func testActiveMailIsNotOfferedAgain() {
+    for received in [true, false] {
+      let app = XCUIApplication()
+      app.launchArguments = ["-PepperDemoUITest", "-AppleLanguages", "(es)"]
+      app.launchEnvironment["PEPPER_TEST_MAIL_ADDRESS"] = "demo7k2mxq4t@popps.app"
+      if received { app.launchEnvironment["PEPPER_TEST_MAIL_RECEIVED"] = "2026-12-20T14:30:00Z" }
+      app.launch()
+      if app.buttons["googleLogin"].waitForExistence(timeout: 3) { app.buttons["googleLogin"].tap() }
+      let link = app.buttons["Bandeja al día"]
+      XCTAssertTrue(link.waitForExistence(timeout: 8))
+      while !link.isHittable { app.swipeUp() }
+      link.tap()
+      if received {
+        XCTAssertTrue(app.staticTexts["mailWorking"].waitForExistence(timeout: 5))
+      } else {
+        XCTAssertTrue(app.buttons["Terminar de configurar los avisos"].waitForExistence(timeout: 5))
+      }
+      XCTAssertFalse(app.buttons["Recibir avisos por correo"].exists)
+      XCTAssertTrue(app.buttons["Avisos por correo"].exists)
+      capture(app, received ? "Avisos activos" : "Avisos a medias")
+    }
+  }
+
   /// Invented data: enough purchases to fill the screen and, at the end, a deposit the bank did not describe.
   @MainActor private func launchWithIncomplete() -> XCUIApplication {
     let app = XCUIApplication()
