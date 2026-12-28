@@ -37,6 +37,16 @@ struct BankAlert: Decodable, Identifiable, Sendable {
   let possible_duplicates: [Duplicate]
   /// Missing in the answers of an older server.
   var links: [NoticeLink]?
+  struct Category: Decodable, Equatable, Sendable { let id, name: String }
+  /// The one it takes by its name when nobody chose another.
+  var suggested_category: Category?
+
+  /// The category it will be recorded in, when its name is known.
+  func category(in data: Dashboard?) -> Category? {
+    guard !isIncome else { return nil }
+    guard let id = draft.category_id else { return suggested_category }
+    return data?.budget?.categories.first { $0.category_id == id }.map { Category(id: id, name: $0.category) }
+  }
 
   var id: String { code }
   var isPending: Bool { status == "pending" }

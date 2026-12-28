@@ -64,8 +64,9 @@ struct FreeCard: View {
       ? "hasta fin de mes"
       : free.days == 0 ? "cobras hoy" : free.days == 1 ? "cobras mañana" : "cobras en \(free.days) días"
     if free.amount.value < 0 {
-      return (free.limitedByBudget ? "Gastaste más de lo que planeaste"
-        : "No alcanza para cubrir lo que viene") + " · " + payday
+      return (free.accounts.amount.value < 0 ? "No alcanza para cubrir lo que viene"
+        : free.overspent != nil ? "Tu dinero alcanza, pero pasaste tus límites"
+        : "Tu dinero alcanza, pero asignaste más de lo que entra") + " · " + payday
     }
     if hidden || free.amount.value == 0 { return payday.prefix(1).uppercased() + payday.dropFirst() }
     return "≈\u{00A0}" + free.per_day.text("DOP") + " por día · " + payday
@@ -243,6 +244,7 @@ struct HomeTipCard: View {
   let open: (HomeView.Route) -> Void
   @State private var saving = false
   @State private var failed = false
+  @State private var covering: LimitCover?
 
   private var fallback: BudgetTip {
     guard let free = budget.free, free.amount.value > 0 else {
@@ -269,11 +271,16 @@ struct HomeTipCard: View {
           button(title) { Task { await move(limits) } }.disabled(saving)
         case .openBudget(let title): button(title) { jump(.budget) }
         case .due(let title): button(title) { open(.due) }
+        case .cover(let cover): button("Cubrirlo") { covering = cover }
         case .plan(let title): button(title) { open(.plan) }
         case nil: EmptyView()
         }
       }.pepperCard(.pepperChartSurface)
     }
+    .sheet(isPresented: Binding(get: { covering != nil }, set: { if !$0 { covering = nil } })) {
+      if let covering { CoverSheet(cover: covering, model: model) }
+    }
+    .hidePotts(covering != nil)
   }
 
   private func button(_ title: String, action: @escaping () -> Void) -> some View {

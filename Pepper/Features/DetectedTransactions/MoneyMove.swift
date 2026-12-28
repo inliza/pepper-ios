@@ -36,7 +36,7 @@ struct MoneyMove {
     self.currency = currency
     isIncome = alert.isIncome
     accountID = alert.draft.account_id ?? alert.account?.id
-    categoryID = isIncome || link != nil ? nil : alert.draft.category_id
+    categoryID = isIncome || link != nil ? nil : alert.draft.category_id ?? alert.suggested_category?.id
     title = isIncome ? "Ingreso registrado" : link == nil ? "Gasto registrado" : "Pago registrado"
     account = End(
       mark: .letters(alert.accountLetters), name: alert.account?.name ?? alert.accountText ?? "Tu cuenta")

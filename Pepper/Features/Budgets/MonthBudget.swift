@@ -27,10 +27,18 @@ struct MonthBudget: Decodable, Sendable {
     var amount, per_day: Amount
     let days: Int
     let next_payday: String?
-    let through, limited_by: String
+    let through: String
+    var limited_by: String
     var accounts: ByAccounts
-    let budget: ByBudget?
+    var budget: ByBudget?
     var limitedByBudget: Bool { limited_by == "budget" }
+    /// What was spent over the limits while the accounts still cover what is coming.
+    var overspent: Decimal? {
+      guard limitedByBudget, amount.value < 0, accounts.amount.value >= 0, let budget,
+        budget.spent.value > budget.limit.value
+      else { return nil }
+      return budget.spent.value - budget.limit.value
+    }
   }
   struct Total: Decodable, Sendable {
     var amount, paid: Amount
@@ -78,6 +86,8 @@ struct MonthBudget: Decodable, Sendable {
     var limit: Amount?
     var spent: Amount
     var remaining: Amount?
+    /// The limit goes back to what it was next month.
+    var this_month: Bool?
     var id: String { (category_id ?? "") + currency }
     var isOver: Bool { (remaining?.value ?? 0) < 0 }
     var fraction: Double { MonthBudget.fraction(spent.value, of: limit?.value ?? 0) }
@@ -149,6 +159,8 @@ struct MonthBudget: Decodable, Sendable {
 
 struct BudgetLimit: Codable, Equatable, Sendable {
   let category_id, currency, amount: String
+  /// Only this month changes. Nil makes it repeat.
+  var this_month: Bool?
 }
 
 struct LimitSuggestion: Decodable, Sendable {
@@ -171,6 +183,8 @@ struct LimitSuggestion: Decodable, Sendable {
 struct BudgetTip: Equatable {
   enum Action: Equatable {
     case move([BudgetLimit], String), openBudget(String), due(String), plan(String)
+    /// Raise a limit for what was spent over them.
+    case cover(LimitCover)
   }
   let text: String
   var action: Action?
@@ -181,6 +195,14 @@ struct BudgetTip: Equatable {
   }
 
   init?(_ budget: MonthBudget) {
+    // Moving money between limits would not change this.
+    if let cover = LimitCover(budget), let spare = budget.unassigned {
+      self.init(
+        text: "Gastaste \(Amount(value: cover.excess).text("DOP")) más que tus límites. "
+          + "Tienes \(spare.text("DOP")) sin asignar para cubrirlo.",
+        action: .cover(cover))
+      return
+    }
     let over = budget.limited.filter { $0.isOver && $0.category_id != nil }
       .min { ($0.remaining?.value ?? 0) < ($1.remaining?.value ?? 0) }
     if let over, let limit = over.limit, let id = over.category_id, let missing = over.remaining {
@@ -197,8 +219,10 @@ struct BudgetTip: Equatable {
           self.init(
             text: start + " En \(donor.category) te sobran \(spare.text(donor.currency)).",
             action: .move(
-              [BudgetLimit(category_id: id, currency: over.currency, amount: raw(limit.value + moved)),
-               BudgetLimit(category_id: source, currency: over.currency, amount: raw(from.value - moved))],
+              [BudgetLimit(category_id: id, currency: over.currency, amount: raw(limit.value + moved),
+                 this_month: over.this_month == true ? true : nil),
+               BudgetLimit(category_id: source, currency: over.currency, amount: raw(from.value - moved),
+                 this_month: donor.this_month == true ? true : nil)],
               "Mover " + Amount(value: moved).text(over.currency)))
           return
         }
@@ -212,6 +236,13 @@ struct BudgetTip: Equatable {
         action: .openBudget("Armar mi presupuesto"))
       return
     }
+    if let excess = budget.free?.overspent, budget.unassigned?.value ?? 0 >= 0 {
+      self.init(
+        text: "Gastaste \(Amount(value: excess).text("DOP")) más que tus límites. "
+          + "El dinero de tus cuentas alcanza para lo que viene.",
+        action: .openBudget("Revisar límites"))
+      return
+    }
     if let left = budget.unassigned, left.value != 0 {
       self.init(
         text: left.value > 0
@@ -221,6 +252,32 @@ struct BudgetTip: Equatable {
       return
     }
     return nil
+  }
+}
+
+/// What was spent over the limits and the money of the month that can cover it, in pesos.
+struct LimitCover: Equatable {
+  let excess, spare: Decimal
+  /// The category that explains it. Nil when the numbers do not say it.
+  let category_id: String?
+
+  /// What it proposes: everything, or what there is.
+  var amount: Decimal { min(excess, spare) }
+
+  init?(_ budget: MonthBudget) {
+    guard let excess = budget.free?.overspent, let spare = budget.unassigned?.value, spare > 0
+    else { return nil }
+    self.excess = excess
+    self.spare = spare
+    let known = budget.categories.filter { $0.category_id != nil && $0.currency == "DOP" }
+    let over = known.filter { $0.limit != nil && $0.isOver }
+      .min { ($0.remaining?.value ?? 0) < ($1.remaining?.value ?? 0) }
+    let free = known.filter { $0.limit == nil && $0.spent.value > 0 }
+      .max { $0.spent.value < $1.spent.value }
+    // Without a category in most of it, choosing one would be a guess.
+    let loose = budget.categories.filter { $0.category_id == nil }
+      .reduce(Decimal.zero) { $0 + $1.spent.value }
+    category_id = loose >= excess ? nil : (over ?? free)?.category_id
   }
 }
 
@@ -290,7 +347,8 @@ extension DashboardRepository {
     static func set(_ limits: [BudgetLimit]) -> MonthBudget? {
       for limit in limits {
         update(limit.category_id, limit.currency,
-          Decimal(string: limit.amount, locale: Locale(identifier: "en_US_POSIX")))
+          Decimal(string: limit.amount, locale: Locale(identifier: "en_US_POSIX")),
+          month: limit.this_month == true)
       }
       return current
     }
@@ -333,7 +391,18 @@ extension DashboardRepository {
       }
       current = budget
     }
-    private static func update(_ category: String, _ currency: String, _ limit: Decimal?) {
+    /// Moves what was spent between categories. The total of the month stays.
+    static func spend(_ amount: Decimal, _ category: String?, _ currency: String) {
+      guard let i = current?.categories.firstIndex(where: {
+        $0.category_id == category && $0.currency == currency
+      }), var row = current?.categories[i] else { return }
+      row.spent = Amount(value: row.spent.value + amount)
+      row.remaining = row.limit.map { Amount(value: $0.value - row.spent.value) }
+      current?.categories[i] = row
+    }
+    private static func update(
+      _ category: String, _ currency: String, _ limit: Decimal?, month: Bool = false
+    ) {
       guard var budget = current,
         let i = budget.categories.firstIndex(where: {
           $0.category_id == category && $0.currency == currency
@@ -345,7 +414,18 @@ extension DashboardRepository {
         Amount(value: $0 - budget.categories[i].spent.value)
       }
       budget.groups.daily.amount = Amount(value: budget.groups.daily.amount.value + change)
+      budget.categories[i].this_month = month
       budget.unassigned = budget.unassigned.map { Amount(value: $0.value - change) }
+      if var free = budget.free, let old = free.budget {
+        let next = MonthBudget.Free.ByBudget(
+          limit: Amount(value: old.limit.value + change), spent: old.spent, over_assigned: old.over_assigned,
+          amount: Amount(value: old.amount.value + change))
+        free.budget = next
+        free.amount = Amount(value: min(free.accounts.amount.value, next.amount.value))
+        free.limited_by = next.amount.value < free.accounts.amount.value ? "budget" : "accounts"
+        free.per_day = Amount(value: max(0, free.amount.value) / Decimal(max(1, free.days)))
+        budget.free = free
+      }
       current = budget
     }
   }

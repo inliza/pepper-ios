@@ -35,6 +35,7 @@ extension Movement {
     if let merchant, ConceptArt.find(merchant) != nil { return merchant }
     return category ?? (kind == "income" ? "ingreso" : nil)
   }
+  var isExpense: Bool { kind == "expense" }
   var canEditWords: Bool { ["income", "expense"].contains(kind) }
 }
 
@@ -79,34 +80,61 @@ struct MovementWordsSheet: View {
   let model: DashboardModel
   let saved: (Movement) -> Void
   @State private var words: MovementWords
+  @State private var category: String
+  @State private var categories: [ExpenseCategory] = []
 
   init(item: Movement, model: DashboardModel, saved: @escaping (Movement) -> Void) {
     self.item = item
     self.model = model
     self.saved = saved
     _words = State(initialValue: MovementWords(item))
+    _category = State(initialValue: item.category_id ?? "")
+  }
+
+  private var moved: Bool { item.isExpense && category != item.category_id ?? "" }
+  private var valid: Bool { words.body != nil || (moved && words == MovementWords(item)) }
+  private var result: Movement {
+    var next = words.applied(to: item)
+    if moved { next.category_id = category.isEmpty ? nil : category }
+    return next
   }
 
   var body: some View {
     ProductEditSheet(
-      title: "Editar movimiento", action: "Guardar", valid: words.body != nil, save: save,
-      saved: { saved(words.applied(to: item)) }, model: model
+      title: "Editar movimiento", action: "Guardar", valid: valid, save: save,
+      saved: { saved(result) }, model: model
     ) {
       WordFields(
         label: Counterpart(item.merchant ?? "").label(income: item.kind == "income"),
         merchant: $words.merchant, concept: $words.concept)
+      if item.isExpense, !categories.isEmpty {
+        PepperRow(label: "Categoría") {
+          ExpenseCategoryPicker(categories: categories, selection: $category)
+            .accessibilityIdentifier("movementCategory")
+        }
+      }
       Text("El monto, la cuenta y la fecha no cambian.")
         .font(.footnote).foregroundStyle(Color.welcomeCaption)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
     }
+    .task {
+      guard item.isExpense else { return }
+      categories = (await model.repository.expenseReferenceData().categories ?? [])
+        .filter(\.acceptsExpenses)
+    }
   }
 
   private func save() async throws {
-    guard let body = words.body else { return }
     #if DEBUG && targetEnvironment(simulator)
-      if DemoProducts.active { return }
+      if DemoProducts.active { return DemoMovements.replace(result) }
     #endif
-    try await model.repository.save("transactions/" + item.id, body: body, method: "PATCH")
+    // Both can be repeated, so a retry after half of it is safe.
+    if moved {
+      try await model.repository.setCategory(category.isEmpty ? nil : category, of: item.id)
+    }
+    if let body = words.body {
+      try await model.repository.save("transactions/" + item.id, body: body, method: "PATCH")
+    }
   }
 }
 

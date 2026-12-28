@@ -37,6 +37,8 @@ struct AlertReviewSheet: View {
     case .clear: copy.draft.concept = nil
     case .set(let text): copy.draft.concept = text
     }
+    // The new words may name another one, and only the server knows it.
+    if words != .keep { copy.suggested_category = nil }
     return copy
   }
   /// Without a merchant, the concept is its only name.
@@ -91,6 +93,11 @@ struct AlertReviewSheet: View {
               page.scrollTo("facts", anchor: .bottom)
             }
           }
+        }
+        if link == nil, let category = named.category(in: dashboard.data) {
+          BudgetLine().padding(.leading, 49)
+          LinkFact(
+            tile: ConceptArt.initial(category.name) ?? "·", label: "Categoría", text: category.name)
         }
       }.pepperCard().id("facts")
       if alert.hasMatches { matches }
@@ -251,7 +258,8 @@ struct AlertEditSheet: View {
       }
       if !options.isEmpty {
         PepperRow(label: "Categoría") {
-          ExpenseCategoryPicker(categories: options, selection: $draft.categoryID)
+          ExpenseCategoryPicker(
+            categories: options, selection: $draft.categoryID, automatic: draft.kind == "expense")
         }
       }
       PepperRow(label: "Fecha") {

@@ -8,6 +8,8 @@ struct MovementReceipt: View {
   /// With the names just saved, before the list is read again.
   @State private var edited: Movement?
   @State private var editing = false
+  /// Of the user, by id. Nil until they are read.
+  @State private var names: [String: String]?
   @Environment(\.dismiss) private var dismiss
   @Environment(DashboardModel.self) private var model: DashboardModel?
 
@@ -18,16 +20,20 @@ struct MovementReceipt: View {
     self.personal = personal
   }
   private var expense: Movement { edited ?? original }
+  private var categoryName: String? {
+    guard let id = expense.category_id else { return nil }
+    return names?[id] ?? (id == original.category_id ? category : nil)
+  }
 
   var body: some View {
     ScrollView {
       VStack(spacing: 16) {
         VStack(spacing: 8) {
-          ConceptIcon(name: expense.name, category: expense.hint(category), size: 102)
+          ConceptIcon(name: expense.name, category: expense.hint(categoryName), size: 102)
           Text(expense.name).font(.title3)
           Text(expense.receiptAmount(personal: personal))
             .font(.largeTitle.bold()).monospacedDigit()
-          Text(category ?? expense.receiptType)
+          Text(categoryName ?? expense.receiptType)
             .font(.subheadline)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Color.pepperCardPaper, in: Capsule())
@@ -38,6 +44,13 @@ struct MovementReceipt: View {
         .background(Color.pepperSand, in: ReceiptShape())
         VStack(spacing: 0) {
           if let place = expense.place { receiptRow(place.label, value: place.name) }
+          if expense.isExpense, !expense.isThirdPartyMovement {
+            if expense.category_id == nil {
+              receiptRow("Categoría", value: "Sin categoría")
+            } else if let categoryName {
+              receiptRow("Categoría", value: categoryName)
+            }
+          }
           receiptRow("Fecha", value: LocalDay.text(expense.occurred_at, format: "d 'de' MMMM 'de' yyyy"))
           let account = data.accounts.first { $0.id == expense.account_id && $0.currency == expense.currency }
           if expense.destination_account_id != nil {
@@ -66,6 +79,10 @@ struct MovementReceipt: View {
           Button("Editar") { editing = true }.tint(.pepper)
         }
       }
+    }
+    .task {
+      guard expense.isExpense, names == nil, let model else { return }
+      names = await model.repository.expenseReferenceData().categoryNames
     }
     .sheet(isPresented: $editing) {
       if let model { MovementWordsSheet(item: expense, model: model) { edited = $0 } }

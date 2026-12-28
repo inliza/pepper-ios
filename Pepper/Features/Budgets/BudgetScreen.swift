@@ -412,11 +412,19 @@ private struct BudgetGroupSection: View {
       BudgetLine()
       if detail {
         ForEach(budget.unlimited) { category in
-          Button { open(.limit(category)) } label: {
-            BudgetRow(name: category.category, detail: category.category_id == nil
-              ? "Gastado, sin categoría" : "Gastado, sin límite",
-              amount: category.spent.text(category.currency))
-          }.buttonStyle(.plain).disabled(category.category_id == nil)
+          if category.category_id == nil {
+            NavigationLink {
+              UncategorizedScreen(model: model, month: budget.month, currency: category.currency)
+            } label: {
+              BudgetRow(name: category.category, detail: "Ponles una para verlos en su límite",
+                amount: category.spent.text(category.currency), opens: true)
+            }.buttonStyle(.plain).accessibilityIdentifier("budgetUncategorized-" + category.currency)
+          } else {
+            Button { open(.limit(category)) } label: {
+              BudgetRow(name: category.category, detail: "Gastado, sin límite",
+                amount: category.spent.text(category.currency))
+            }.buttonStyle(.plain)
+          }
           if category.id != budget.unlimited.last?.id { BudgetLine() }
         }
       } else {
@@ -500,6 +508,7 @@ struct BudgetLine: View {
 private struct BudgetRow: View {
   let name, detail, amount: String
   var over = false
+  var opens = false
   @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
@@ -512,7 +521,13 @@ private struct BudgetRow: View {
         Text(detail).font(.footnote).foregroundStyle(Color.welcomeCaption).monospacedDigit()
       }
       Spacer(minLength: 4)
-      Text(amount).monospacedDigit().foregroundStyle(over ? Color.pepperError : Color.ink)
+      HStack(spacing: 6) {
+        Text(amount).monospacedDigit().foregroundStyle(over ? Color.pepperError : Color.ink)
+        if opens {
+          Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Color.welcomeCaption)
+            .accessibilityHidden(true)
+        }
+      }
     }.frame(minHeight: 48).contentShape(Rectangle())
   }
 }

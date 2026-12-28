@@ -65,10 +65,12 @@ struct ExpenseDraft {
 struct ExpenseCategoryPicker: View {
   let categories: [ExpenseCategory]
   @Binding var selection: String
+  /// The API takes the category that the concept or the merchant names.
+  var automatic = false
 
   var body: some View {
     Picker("Categoría", selection: $selection) {
-      Text("Sin categoría").tag("")
+      Text(automatic ? "Automática" : "Sin categoría").tag("")
       ForEach(categories, id: \.id) { root in
         Text(root.name).tag(root.id)
         ForEach(root.subcategories ?? [], id: \.id) { child in
@@ -129,7 +131,7 @@ struct ExpenseEntrySheet: View {
       if let source, source.paused == true, accepted != source.key { paused(source) }
       if !categories.isEmpty {
         PepperRow(label: "Categoría") {
-          ExpenseCategoryPicker(categories: categories, selection: $entry.draft.categoryID)
+          ExpenseCategoryPicker(categories: categories, selection: $entry.draft.categoryID, automatic: true)
         }
       }
       PepperRow(label: "Fecha") {

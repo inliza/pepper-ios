@@ -64,6 +64,77 @@ final class BudgetTests: XCTestCase {
     XCTAssertNil(BudgetTip(try budget(fine, unassigned: nil)))
   }
 
+  /// Spent over the limits by 6,000, while the accounts still have 12,000 left.
+  private func overspent(
+    _ categories: [String], unassigned: String? = "20000", accounts: String = "12000"
+  ) throws -> MonthBudget {
+    var budget = try budget(
+      categories.joined(separator: ","), unassigned: unassigned, limitedBy: "budget")
+    let amount = { Amount(value: $0) }
+    budget.free?.accounts.amount = try JSONDecoder().decode(Amount.self, from: Data("\"\(accounts)\"".utf8))
+    budget.free?.amount = amount(-6000)
+    budget.free?.budget = .init(
+      limit: amount(19000), spent: amount(25000), over_assigned: amount(0), amount: amount(-6000))
+    return budget
+  }
+  private let loose = """
+    {"category_id":null,"category":"Sin categoría","currency":"DOP","limit":null,"spent":"20000","remaining":null}
+    """
+
+  func testOffersToCoverWhatWasSpentOverTheLimits() throws {
+    let budget = try overspent([category("Super", "14000", "5000", "9000"), loose])
+    let cover = try XCTUnwrap(LimitCover(budget))
+    XCTAssertEqual(cover.amount, 6000)
+    // Most of it has no category, so none is proposed.
+    XCTAssertNil(cover.category_id)
+    let tip = try XCTUnwrap(BudgetTip(budget))
+    XCTAssertEqual(tip.action, .cover(cover))
+    XCTAssertEqual(tip.text, "Gastaste RD$6,000 más que tus límites. Tienes RD$20,000 sin asignar para cubrirlo.")
+  }
+
+  func testCoverGoesToTheCategoryThatExplainsIt() throws {
+    let over = category("Super", "14000", "20000", "-6000")
+    XCTAssertEqual(LimitCover(try overspent([over, category("Carro", nil, "3000", nil)]))?.category_id, "Super")
+    XCTAssertEqual(
+      LimitCover(try overspent([category("Super", "19000", "17000", "2000"), category("Carro", nil, "8000", nil)]))?
+        .category_id, "Carro")
+    // It never proposes more than what is left.
+    XCTAssertEqual(LimitCover(try overspent([over], unassigned: "2500"))?.amount, 2500)
+  }
+
+  func testNothingToCoverWithoutMoney() throws {
+    let rows = [category("Super", "14000", "5000", "9000"), loose]
+    let assigned = try overspent(rows, unassigned: "0")
+    XCTAssertNil(LimitCover(assigned))
+    XCTAssertEqual(BudgetTip(assigned)?.action, .openBudget("Revisar límites"))
+    XCTAssertNil(LimitCover(try overspent(rows, accounts: "-500")))
+    XCTAssertNil(LimitCover(try budget(rows.joined(separator: ","), unassigned: "20000")))
+  }
+
+  func testALimitOfThisMonthStaysThatWayWhenMoving() throws {
+    let once = category("Super", "14000", "15500", "-1500").replacing("}", with: #","this_month":true}"#)
+    let tip = BudgetTip(try budget([once, category("Gasolina", "8000", "3000", "5000")].joined(separator: ",")))
+    XCTAssertEqual(tip?.action, .move(
+      [BudgetLimit(category_id: "Super", currency: "DOP", amount: "15500", this_month: true),
+       BudgetLimit(category_id: "Gasolina", currency: "DOP", amount: "6500")], "Mover RD$1,500"))
+    let sent = try JSONEncoder().encode(BudgetLimit(category_id: "a", currency: "DOP", amount: "1"))
+    XCTAssertFalse(String(decoding: sent, as: UTF8.self).contains("this_month"))
+  }
+
+  func testPurchasesWithoutCategory() throws {
+    let row = { (id: String, more: String) in
+      """
+      {"id":"\(id)","account_id":"a","currency":"DOP","description":"Compra","amount":"300","personal_amount":"300","kind":"expense","occurred_at":"2026-12-20T12:00:00-04:00"\(more)}
+      """
+    }
+    let items = try JSONDecoder().decode([Movement].self, from: Data(("[" + [
+      row("a", ""), row("b", #","category_id":"x""#), row("c", #","commitment_id":"y""#),
+    ].joined(separator: ",") + "]").utf8))
+    XCTAssertEqual(Movement.uncategorized(items, month: "2026-12", currency: "DOP").map(\.id), ["a"])
+    XCTAssertTrue(Movement.uncategorized(items, month: "2026-11", currency: "DOP").isEmpty)
+    XCTAssertTrue(Movement.uncategorized(items, month: "2026-12", currency: "USD").isEmpty)
+  }
+
   func testNegativeAmountsPutTheSignFirst() {
     XCTAssertEqual(Amount(value: -500).signedText("DOP"), "−RD$500")
     XCTAssertEqual(Amount(value: 500).signedText("DOP"), "RD$500")

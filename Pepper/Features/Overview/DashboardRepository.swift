@@ -87,8 +87,7 @@ final class DashboardModel {
       if ProcessInfo.processInfo.arguments.contains("-PepperDemoUITest") {
         let json = ProcessInfo.processInfo.environment["PEPPER_TEST_CATALOG"] ?? "[]"
         let banks = try? JSONDecoder().decode([BankCatalog.Bank].self, from: Data(json.utf8))
-        let expenseJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_EXPENSES"] ?? "[]"
-        let expenses = (try? JSONDecoder().decode([Movement].self, from: Data(expenseJSON.utf8))) ?? []
+        let expenses = DemoMovements.all
         let positionJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_HOME_POSITIONS"] ?? "[]"
         let positions = (try? JSONDecoder().decode([Position].self, from: Data(positionJSON.utf8))) ?? []
         let paymentsJSON = ProcessInfo.processInfo.environment["PEPPER_TEST_PAYMENTS"] ?? "[]"
