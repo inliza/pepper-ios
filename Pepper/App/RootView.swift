@@ -77,6 +77,8 @@ private struct DashboardTabs: View {
   @State private var presentedTab: PepperTab?
   @State private var destination: PottsDestination?
   @State private var height = PresentationDetent.medium
+  @State private var reminders = PaymentReminders.shared
+  @Environment(\.scenePhase) private var phase
   init(name: String, logout: @escaping () -> Void, repository: DashboardRepository) {
     self.name = name
     self.logout = logout
@@ -129,6 +131,15 @@ private struct DashboardTabs: View {
       greeting = false
     }
     .task(id: model.revision) { await incomes.reload() }
+    .onChange(of: model.data.flatMap(ReminderPlan.lines), initial: true) { _, lines in
+      if let lines { reminders.sync(lines) }
+    }
+    .onChange(of: phase) { _, new in if new == .active { Task { await reminders.refresh() } } }
+    .onChange(of: reminders.opening, initial: true) { _, opening in
+      guard opening else { return }
+      presentedTab = nil
+      tab = .home
+    }
     .accessibilityHidden(presentedTab != nil)
     .sheet(item: $presentedTab, onDismiss: follow) { source in
       PottsView(

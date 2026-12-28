@@ -18,6 +18,8 @@ struct HomeView: View {
   let jump: (PepperPlace) -> Void
   let ask: (String) -> Void
   @State private var profile = false
+  @State private var editingReminders = false
+  @State private var reminders = PaymentReminders.shared
   @State private var adding: Adding?
   @State private var choosing = false
   @State private var choosingProduct = false
@@ -99,6 +101,13 @@ struct HomeView: View {
         }
       }
       .dueSheet($paying, model: model, undo: undo)
+      .onChange(of: reminders.opening, initial: true) { _, opening in
+        // A tapped notice. What was being written in another sheet stays.
+        guard opening else { return }
+        reminders.opening = false
+        profile = false
+        route = .due
+      }
       .navigationDestination(item: $route) { route in
         switch route {
         case .due: DueScreen(model: model)
@@ -330,6 +339,11 @@ struct HomeView: View {
   private var profileSheet: some View {
     PepperSheet(title: "Perfil") {
       Text(name.isEmpty ? "Google" : name).font(.title2.bold()).padding()
+      Button { editingReminders = true } label: {
+        OptionRow("Avisos de pago", detail: reminders.settings.on ? "Activados" : "Desactivados", symbol: "bell")
+      }
+      .buttonStyle(.plain).accessibilityIdentifier("profileReminders")
+      .sheet(isPresented: $editingReminders) { RemindersSheet(data: model.data) }
       Button("Cerrar sesión", role: .destructive) { confirmLogout = true }.padding()
         .confirmationDialog(
           "¿Cerrar la sesión de Popps?", isPresented: $confirmLogout, titleVisibility: .visible

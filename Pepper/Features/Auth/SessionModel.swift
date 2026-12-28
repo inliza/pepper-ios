@@ -129,5 +129,6 @@ final class SessionModel {
         offline = false
         provider.logout()
         marker.clear()
+        PaymentReminders.shared.forget()
     }
 }

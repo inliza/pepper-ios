@@ -5,6 +5,8 @@ import GoogleSignIn
 struct PepperApp: App {
     private let dependencies = AppDependencies.live
 
+    init() { PaymentReminders.shared.listen() }
+
     var body: some Scene {
         WindowGroup {
             RootView(dependencies: dependencies)

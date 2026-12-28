@@ -77,6 +77,8 @@ struct DueScreen: View {
   let model: DashboardModel
   @State private var paying: DueAction?
   @State private var dating: Wallet?
+  @State private var editingReminders = false
+  @State private var reminders = PaymentReminders.shared
   @State private var undo = TransactionUndo()
 
   var body: some View {
@@ -84,6 +86,11 @@ struct DueScreen: View {
       VStack(alignment: .leading, spacing: 20) {
         if let data = model.data, let budget = data.budget, let due = budget.due {
           hero(due, budget)
+          if !reminders.settings.on {
+            Button { editingReminders = true } label: {
+              OptionRow("Avisarme el día de pago", symbol: "bell")
+            }.buttonStyle(.plain).accessibilityIdentifier("dueReminders")
+          }
           if let plan = data.cardPlan, plan.useful { advice(plan) }
           ForEach(sections(due), id: \.title) { section in
             CardSection(title: section.title, detail: subtotal(section.items, data)) {
@@ -119,7 +126,16 @@ struct DueScreen: View {
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
     .clearsMenu().navigationTitle("Por pagar")
     .refreshable { await model.reload() }
-    .hidePotts(paying != nil || dating != nil)
+    .toolbar {
+      if reminders.settings.on {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button { editingReminders = true } label: { Image(systemName: "bell") }
+            .accessibilityLabel("Avisos de pago")
+        }
+      }
+    }
+    .sheet(isPresented: $editingReminders) { RemindersSheet(data: model.data) }
+    .hidePotts(paying != nil || dating != nil || editingReminders)
     .safeAreaInset(edge: .top, spacing: 0) {
       TransactionUndoBanner(undo: undo) {
         Task { if await undo.undo(using: model.repository) { await model.reload() } }
