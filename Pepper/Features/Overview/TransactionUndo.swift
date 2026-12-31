@@ -45,19 +45,59 @@ final class TransactionUndo {
   private(set) var saving = false
   /// Tells one confirmation from the next, so Popps winks at each.
   private(set) var count = 0
+  /// How long it stays on screen, and with «Deshacer», which needs time to be read and tapped.
+  private let stay, stayWithUndo: Duration
+  private var leaving: Task<Void, Never>?
+
+  init(stay: Duration = .seconds(5), stayWithUndo: Duration = .seconds(10)) {
+    self.stay = stay
+    self.stayWithUndo = stayWithUndo
+  }
 
   func present(_ message: String, for transaction: PostedTransaction?) {
-    self.message = message
-    self.transaction = transaction
+    Self.animate {
+      self.message = message
+      self.transaction = transaction
+      error = nil
+    }
     count += 1
-    error = nil
+    leaveLater()
+  }
+
+  /// Takes the notice away. What it says is already saved.
+  func dismiss() {
+    guard !saving else { return }
+    leaving?.cancel()
+    Self.animate {
+      message = nil
+      transaction = nil
+      error = nil
+    }
+  }
+
+  private func leaveLater() {
+    leaving?.cancel()
+    // VoiceOver reads it aloud first, and reaching the button takes longer.
+    let time = (transaction == nil && error == nil ? stay : stayWithUndo) * (UIAccessibility.isVoiceOverRunning ? 3 : 1)
+    leaving = Task { [weak self] in
+      try? await Task.sleep(for: time)
+      if !Task.isCancelled { self?.dismiss() }
+    }
+  }
+
+  private static func animate(_ change: () -> Void) {
+    withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy, change)
   }
 
   func undo(using repository: any TransactionUndoWriter) async -> Bool {
     guard let transaction, !saving, transaction.undoUntil > .now else { return false }
     saving = true
     error = nil
-    defer { saving = false }
+    leaving?.cancel()
+    defer {
+      saving = false
+      leaveLater()
+    }
     do {
       try await repository.undoTransaction(transaction.id)
       if self.transaction?.id == transaction.id { present("Movimiento deshecho.", for: nil) }
@@ -104,6 +144,10 @@ struct TransactionUndoBanner: View {
       .padding(.horizontal, 14).padding(.vertical, 4)
       .frame(minHeight: 50).foregroundStyle(.white)
       .background(Color.pepperGreen, in: RoundedRectangle(cornerRadius: 18))
+      .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height < -12 { undo.dismiss() } })
+      .transition(.move(edge: .top).combined(with: .opacity))
+      .accessibilityElement(children: .contain).accessibilityIdentifier("savedNotice")
+      .accessibilityAction(.escape) { undo.dismiss() }
     }
   }
 }

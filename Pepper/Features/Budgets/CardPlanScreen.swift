@@ -54,6 +54,10 @@ struct CardPlanScreen: View {
     .background(Color.pepperHomeSurface).foregroundStyle(Color.ink)
     .clearsMenu().navigationTitle(plan?.status == .needs ? "Datos de tus tarjetas" : "Plan de tarjetas")
     .hidePotts()
+    .refreshable {
+      await model.reload()
+      await load()
+    }
     .task(id: Trial(strategy: strategy, living: living)) {
       // Several taps in a row ask only once.
       if plan != nil { try? await Task.sleep(for: .milliseconds(300)) }

@@ -97,7 +97,7 @@ private struct DashboardTabs: View {
             case .group(let group): BudgetGroupScreen(group: group, model: model, ask: ask, undo: budgetUndo)
             case .payments: PaymentsList(model: model)
             case .plan: CardPlanScreen(model: model, undo: budgetUndo)
-            case .forecast: ForecastView(projections: model.data?.projections ?? [])
+            case .forecast: ForecastView(model: model)
             }
           }
       }.floatingPotts(presented: presentedTab != nil, greeting: $greeting, open: show)

@@ -58,6 +58,7 @@ final class DashboardModel {
   var loading = false
   var error: String?
   var currency = "DOP"
+  private static let unreachable = "No pudimos actualizar tus datos. Revisa la conexión e inténtalo de nuevo."
   init(repository: DashboardRepository) { self.repository = repository }
 
   /// Reads the data without showing it yet, or nil when it cannot be read.
@@ -109,6 +110,10 @@ final class DashboardModel {
   func reload() async {
     #if DEBUG && targetEnvironment(simulator)
       if let demo = await demo() {
+        // Every second reading fails, so that a test can tell that there was one.
+        if data != nil, ProcessInfo.processInfo.environment["PEPPER_TEST_UNSTEADY"] != nil {
+          error = error == nil ? Self.unreachable : nil
+        }
         data = demo
         return
       }
@@ -137,7 +142,7 @@ final class DashboardModel {
       error = "Tu sesión venció. Cierra sesión y vuelve a entrar."
     } catch {
       if !Task.isCancelled {
-        self.error = "No pudimos actualizar tus datos. Revisa la conexión e inténtalo de nuevo."
+        self.error = Self.unreachable
       }
     }
   }

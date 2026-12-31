@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct ForecastView: View {
-  let projections: [Projection]
+  let model: DashboardModel
+  private var projections: [Projection] { model.data?.projections ?? [] }
   @State private var currency = "DOP"
   private var projection: Projection? {
     projections.first { $0.currency == currency } ?? projections.first
@@ -30,6 +31,7 @@ struct ForecastView: View {
         Text("Sin proyección disponible")
       }
     }.pepperList().clearsMenu().navigationTitle("Evolución")
+      .refreshable { await model.reload() }
   }
 }
 
@@ -61,14 +63,20 @@ struct GoalsView: View {
           }
         }
       }
-    }.pepperList().clearsMenu().navigationTitle("Metas").task {
-      do {
-        scenarios = try await repository.read("scenarios")
-        for scenario in scenarios ?? [] {
-          let result: ScenarioGoals = try await repository.read("scenarios/" + scenario.id)
-          goals[scenario.id] = result
-        }
-      } catch { failed = true }
+    }.pepperList().clearsMenu().navigationTitle("Metas").task { await load() }
+      .refreshable { await load() }
+  }
+
+  private func load() async {
+    do {
+      scenarios = try await repository.read("scenarios")
+      for scenario in scenarios ?? [] {
+        let result: ScenarioGoals = try await repository.read("scenarios/" + scenario.id)
+        goals[scenario.id] = result
+      }
+      failed = false
+    } catch {
+      if !Task.isCancelled { failed = true }
     }
   }
 }

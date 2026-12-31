@@ -161,6 +161,11 @@ struct IncomeDetail: View {
       "Ingreso recurrente"
     )
     .navigationBarTitleDisplayMode(.inline)
+    .refreshable {
+      // It also reads the projection again.
+      await dashboard.reload()
+      await store.reload()
+    }
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         PepperActionsMenu {

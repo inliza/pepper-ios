@@ -367,6 +367,14 @@ extension PepperUITests {
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pago registrado. Quedan"))
         .firstMatch.waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["Deshacer"].exists)
+    let notice = XCTAttachment(screenshot: app.screenshot())
+    notice.name = "Pago registrado"
+    notice.lifetime = .keepAlways
+    add(notice)
+    // It leaves on its own.
+    XCTAssertTrue(app.buttons["Deshacer"].waitForNonExistence(timeout: 20))
+    XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Pago registrado.")).firstMatch.exists)
   }
 
   @MainActor func testAddAndCancelCommitment() {
