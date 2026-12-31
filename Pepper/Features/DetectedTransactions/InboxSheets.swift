@@ -9,6 +9,9 @@ struct AlertReviewSheet: View {
   @State private var confirmDistinct = false
   @State private var chosen: String?
   @State private var concept: String
+  /// The limit the user picked, or that they want none.
+  @State private var limitID: String?
+  @State private var unlimited = false
   @State private var move: MoneyMove?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,6 +27,43 @@ struct AlertReviewSheet: View {
     _concept = State(initialValue: alert.draft.concept ?? "")
     _chosen = State(initialValue: link.flatMap { ref in alert.links?.first { $0.ref == ref }?.key })
   }
+
+  // MARK: Limit of the month
+
+  private var budget: MonthBudget? { dashboard.data?.budget }
+  /// Deposits have no limit, and a bill already has its category.
+  private var choice: LimitChoice {
+    LimitChoice(alert.isIncome || link != nil ? nil : budget, currency: alert.draft.currency)
+  }
+  /// What the server gives it if nobody chooses. Other words may name another one.
+  private var given: String? {
+    alert.draft.category_id ?? (words == .keep ? alert.suggested_category?.id : nil)
+  }
+  private var hint: LimitChoice.Hint? {
+    given != nil ? nil : choice.hint(concept: named.draft.concept, merchant: alert.draft.description)
+  }
+  private var categoryID: String? {
+    if link != nil || alert.isIncome || unlimited { return nil }
+    return limitID ?? given ?? hint.flatMap { $0.named ? $0.id : nil }
+  }
+  private var category: AlertChanges.Field {
+    if link != nil || alert.isIncome { return .keep }
+    if unlimited { return .clear }
+    return categoryID == given ? .keep : categoryID.map { .set($0) } ?? .keep
+  }
+  private func pick(_ id: String?) {
+    withAnimation(reduceMotion ? nil : .snappy) { (limitID, unlimited) = (id, id == nil) }
+  }
+  /// The limit Pepper asks about. A bill of the same amount goes first, unless the user wrote it.
+  private var asked: LimitChoice.Limit? {
+    guard !alert.hasMatches, link == nil, !unlimited, categoryID == nil, let hint, let limit = choice[hint.id]
+    else { return nil }
+    guard let bill = links.first(where: \.likely) else { return limit }
+    let same = ConceptArt.find(bill.description).map { $0 == ConceptArt.find(limit.category) } ?? false
+    return !same && (hint.written || alert.gap(from: bill) != nil) ? limit : nil
+  }
+  /// Once it has a limit by hand, Pepper does not ask about a bill.
+  private var asksBill: Bool { !alert.hasMatches && asked == nil && limitID == nil }
 
   private var noun: String { alert.isIncome ? "ingreso" : "gasto" }
   private var links: [NoticeLink] { alert.links ?? [] }
@@ -74,8 +114,16 @@ struct AlertReviewSheet: View {
       if let amount = alert.draft.amount, let currency = alert.draft.currency {
         LinkFigure(caption: caption, amount: amount, currency: currency).padding(.bottom, 14)
       }
-      PepperNudge(options: options, chosen: $chosen, suggests: !alert.hasMatches)
-        .padding(.bottom, 14)
+      Group {
+        if let asked {
+          PepperNudge(
+            options: [alert.option(asked, month: budget?.month)],
+            chosen: Binding(get: { nil }, set: { pick($0) })
+          ).id(asked.id)
+        } else {
+          PepperNudge(options: options, chosen: $chosen, suggests: asksBill)
+        }
+      }.padding(.bottom, 14)
       VStack(spacing: 8) {
         alert.accountFact(alert.isIncome ? "Entró en" : "Pagado con")
         if alert.draft.description != nil {
@@ -94,17 +142,19 @@ struct AlertReviewSheet: View {
             }
           }
         }
-        if link == nil, let category = named.category(in: dashboard.data) {
+        if !choice.limits.isEmpty || other != nil {
           BudgetLine().padding(.leading, 49)
-          LinkFact(
-            tile: ConceptArt.initial(category.name) ?? "·", label: "Categoría", text: category.name)
+          LimitFact(
+            limit: choice[categoryID], category: other,
+            limits: choice.limits.map { alert.option($0, month: budget?.month) },
+            showsLeft: alert.isOf(budget?.month), pick: pick)
         }
       }.pepperCard().id("facts")
       if alert.hasMatches { matches }
       LinkRow(
         options: options, title: alert.isIncome ? "Asociar a un cobro" : "Asociar a un pago",
         other: alert.isIncome ? "Elegir otro cobro" : "Elegir otro pago",
-        chosen: $chosen, suggests: !alert.hasMatches)
+        chosen: $chosen, suggests: asksBill)
       if alert.hasMatches {
         Button(alert.isIncome ? "Es otro ingreso propio" : "Es otro gasto") {
           confirmDistinct = true
@@ -132,6 +182,11 @@ struct AlertReviewSheet: View {
   }
 
   private var options: [LinkOption] { links.map(alert.option) }
+  /// A category it has and that has no limit.
+  private var other: String? {
+    guard link == nil, let categoryID, choice[categoryID] == nil else { return nil }
+    return named.category(in: dashboard.data)?.name
+  }
 
   @ViewBuilder private var matches: some View {
     Text("Mismo monto y cuenta, con menos de 24 horas de diferencia")
@@ -163,8 +218,11 @@ struct AlertReviewSheet: View {
   }
 
   private func accept() async {
-    let (link, named) = (link, named)
-    let review = AlertReview.accept(alert, link: link?.ref, concept: words)
+    let link = link
+    var named = named
+    named.draft.category_id = categoryID
+    named.suggested_category = nil
+    let review = AlertReview.accept(alert, link: link?.ref, concept: words, category: category)
     switch await model.resolve(review, holding: true) {
     case .done:
       let result = MoneyMove(named, link: link, data: dashboard.data)

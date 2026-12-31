@@ -117,9 +117,68 @@ final class CategoryUITests: XCTestCase {
     app.buttons["homeReviewAlert"].tap()
     XCTAssertTrue(app.buttons["Confirmar gasto"].waitForExistence(timeout: 5))
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertTrue(app.staticTexts["Categoría, Gasolina"].exists
-      || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Categoría' AND label CONTAINS 'Gasolina'")).firstMatch.exists)
+    let fact = app.buttons["limitFact"]
+    XCTAssertTrue(fact.label.contains("Gasolina"), fact.label)
     capture("Aviso con categoría", app)
+    // The bank named it, but another one can be chosen.
+    XCTAssertTrue(fact.label.contains("quedan RD$4,000"), fact.label)
+    fact.tap()
+    let extra = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Imprevistos'")).firstMatch
+    XCTAssertTrue(extra.waitForExistence(timeout: 5))
+    Thread.sleep(forTimeInterval: 1)
+    capture("Lista de límites", app)
+    extra.tap()
+    wait(for: [XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS 'Imprevistos'"), object: fact)], timeout: 5)
+    Thread.sleep(forTimeInterval: 1)
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado"].waitForExistence(timeout: 5))
+    let left = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'Te queda en Imprevistos'")).firstMatch
+    XCTAssertTrue(left.waitForExistence(timeout: 8))
+    Thread.sleep(forTimeInterval: 2)
+    capture("Gasto con su límite", app)
+  }
+
+  @MainActor func testPepperAsksAboutALimit() {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "America/Santo_Domingo")!
+    format.dateFormat = "yyyy-MM-dd"
+    let today = format.string(from: .now)
+    let app = launch(["PEPPER_TEST_INBOX": """
+      [{"code":"DDDDDDD2","bank":"BPD","version":1,"status":"pending","extraction":"rules",
+        "draft":{"kind":"expense","amount":"700.00","currency":"DOP","description":"ESTACION TEXACO EJEMPLO","last_four":"1911","account_id":"daily","occurred_at":"\(today)T00:01:00-04:00"},
+        "account":{"id":"daily","name":"Cuenta diaria","kind":"bank","last_four_digits":"1911"},"candidates":[],
+        "missing":[],"pending_matches":[],"possible_duplicates":[],
+        "links":[{"ref":{"commitment_id":"net"},"kind":"expense","description":"Internet","due_on":"\(today)","currency":"DOP","amount":"750.00","likely":true,"settles":false}]}]
+      """])
+    app.buttons["homeReviewAlert"].tap()
+    XCTAssertTrue(app.staticTexts["¿Sale de Gasolina?"].waitForExistence(timeout: 5))
+    let fact = app.buttons["limitFact"]
+    XCTAssertTrue(fact.label.contains("Elegir un límite"), fact.label)
+    XCTAssertTrue(app.buttons["Asociar a un pago"].exists)
+    Thread.sleep(forTimeInterval: 1.5)
+    capture("Pepper pregunta por el límite", app)
+    app.buttons["Asociar"].tap()
+    wait(for: [XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS 'Gasolina'"), object: fact)], timeout: 5)
+    XCTAssertFalse(app.staticTexts["¿Es tu pago de Internet?"].exists)
+    Thread.sleep(forTimeInterval: 1)
+    capture("Límite asociado", app)
+    // A bill has its own category, so the limit goes away.
+    app.buttons["Asociar a un pago"].tap()
+    let bill = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Internet'")).firstMatch
+    XCTAssertTrue(bill.waitForExistence(timeout: 5))
+    bill.tap()
+    XCTAssertTrue(app.staticTexts["Va con Internet"].waitForExistence(timeout: 5))
+    XCTAssertFalse(fact.exists)
+    app.buttons["Quitar"].tap()
+    XCTAssertTrue(fact.waitForExistence(timeout: 5))
+    app.buttons["Confirmar gasto"].tap()
+    XCTAssertTrue(app.staticTexts["Gasto registrado"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'Te queda en Gasolina'")).firstMatch.waitForExistence(timeout: 8))
   }
 
   @MainActor private func reach(_ element: XCUIElement, _ app: XCUIApplication) {

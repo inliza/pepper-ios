@@ -27,6 +27,8 @@ struct MoneyMove {
   private let account: End
   private let accountID, categoryID: String?
   private let link: Fact?
+  /// The month of the notice, whose limits are the only ones it changes.
+  private let month: String?
   /// It goes with a deposit or a bill, whose change does not depend on new figures.
   var isLinked: Bool { link != nil }
 
@@ -37,6 +39,7 @@ struct MoneyMove {
     isIncome = alert.isIncome
     accountID = alert.draft.account_id ?? alert.account?.id
     categoryID = isIncome || link != nil ? nil : alert.draft.category_id ?? alert.suggested_category?.id
+    month = alert.draft.occurred_at.map { LocalDay.text($0, format: "yyyy-MM") }
     title = isIncome ? "Ingreso registrado" : link == nil ? "Gasto registrado" : "Pago registrado"
     account = End(
       mark: .letters(alert.accountLetters), name: alert.account?.name ?? alert.accountText ?? "Tu cuenta")
@@ -72,7 +75,7 @@ struct MoneyMove {
   /// What happens on the other side: the deposit or bill it goes with, or its limit of the month.
   func otherFact(before: Dashboard?, after: Dashboard?) -> Fact? {
     if let link { return link }
-    guard let row = category(before), let left = row.remaining else { return nil }
+    guard isThisMonth(before), let row = category(before), let left = row.remaining else { return nil }
     let next = category(after)
     return Fact(
       mark: isIncome ? from.mark : to.mark, label: "Te queda en " + row.category,
@@ -83,6 +86,7 @@ struct MoneyMove {
   private func wallet(_ data: Dashboard?) -> Wallet? {
     data?.accounts.first { $0.id == accountID && $0.currency == currency }
   }
+  private func isThisMonth(_ data: Dashboard?) -> Bool { data?.budget?.month == month }
   private func category(_ data: Dashboard?) -> MonthBudget.Category? {
     guard let categoryID else { return nil }
     return data?.budget?.categories.first { $0.category_id == categoryID && $0.currency == currency }

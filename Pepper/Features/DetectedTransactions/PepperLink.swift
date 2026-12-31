@@ -122,6 +122,57 @@ struct LinkFact: View {
   }
 }
 
+/// The limit among those facts, picked from a list. `limits` is empty when there is nothing to pick.
+struct LimitFact: View {
+  let limit: LimitChoice.Limit?
+  /// A category without a limit, when the notice already has one.
+  let category: String?
+  let limits: [LinkOption]
+  let showsLeft: Bool
+  /// Nil leaves it without any.
+  let pick: (String?) -> Void
+  @State private var listing = false
+
+  private var name: String? { limit?.category ?? category }
+  private var label: String {
+    guard limit != nil || category == nil else { return "Categoría" }
+    return ["Presupuesto", showsLeft ? limit?.left : nil].compactMap { $0 }.joined(separator: " · ")
+  }
+
+  var body: some View {
+    if limits.isEmpty {
+      if let category { LinkFact(tile: ConceptArt.initial(category) ?? "·", label: "Categoría", text: category) }
+    } else {
+      Button { listing = true } label: {
+        HStack(spacing: 11) {
+          LetterTile(text: name.map { ConceptArt.initial($0) ?? "·" } ?? "+")
+          VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote).monospacedDigit().foregroundStyle(Color.welcomeCaption)
+            Text(name ?? "Elegir un límite").rowName()
+              .foregroundStyle(name == nil ? AnyShapeStyle(Color.welcomeCaption) : AnyShapeStyle(.foreground))
+          }.multilineTextAlignment(.leading)
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.welcomeCaption).accessibilityHidden(true)
+        }.frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityIdentifier("limitFact")
+        .sheet(isPresented: $listing) {
+          LinkList(title: "¿De qué límite sale?", options: limits + none, selected: limit?.category_id) { id in
+            listing = false
+            pick(id.isEmpty ? nil : id)
+          }
+        }
+    }
+  }
+
+  private var none: [LinkOption] {
+    guard name != nil else { return [] }
+    return [LinkOption(
+      id: "", name: "Ninguno", detail: "Queda sin categoría", art: .coin, likely: false,
+      question: "", answer: "")]
+  }
+}
+
 /// The concept among those facts, written right there.
 struct ConceptFact: View {
   @Binding var concept: String
@@ -262,18 +313,28 @@ struct LinkRow: View {
         }.buttonStyle(.plain).padding(.top, 8)
       }
     }
-    .sheet(isPresented: $listing) { list }
+    .sheet(isPresented: $listing) {
+      LinkList(title: label, options: options) { id in
+        listing = false
+        withAnimation(reduceMotion ? nil : .snappy) { chosen = id }
+      }
+    }
   }
+}
 
-  private var list: some View {
-    PepperSheet(title: label) {
+/// Everything the movement can go with, to pick one.
+struct LinkList: View {
+  let title: String
+  let options: [LinkOption]
+  var selected: String?
+  let pick: (String) -> Void
+
+  var body: some View {
+    PepperSheet(title: title) {
       VStack(spacing: 6) {
         ForEach(options) { option in
           if option.id != options.first?.id { BudgetLine() }
-          Button {
-            listing = false
-            withAnimation(reduceMotion ? nil : .snappy) { chosen = option.id }
-          } label: {
+          Button { pick(option.id) } label: {
             HStack(spacing: 11) {
               LinkArtView(art: option.art, size: 38)
               VStack(alignment: .leading, spacing: 2) {
@@ -282,8 +343,12 @@ struct LinkRow: View {
                   .monospacedDigit()
               }
               Spacer(minLength: 0)
+              if option.id == selected {
+                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Color.pepper)
+                  .accessibilityHidden(true)
+              }
             }.frame(minHeight: 50).contentShape(Rectangle())
-          }.buttonStyle(.plain)
+          }.buttonStyle(.plain).accessibilityAddTraits(option.id == selected ? .isSelected : [])
         }
       }.pepperCard()
     }.presentationDetents([.medium, .large])

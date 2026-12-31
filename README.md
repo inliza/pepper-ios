@@ -36,7 +36,7 @@ El catálogo de accounts/catalogs identifica las instituciones. Cuentas permite 
 
 Inicio muestra Libre para gastar, que calcula la API: el menor entre lo que dejan las cuentas (disponible menos pagos hasta el próximo cobro, deuda de tarjetas y ahorro por apartar) y lo que queda del día a día en el presupuesto. Si la API no ofrece el presupuesto o falta una tasa, Inicio muestra el saldo por moneda.
 
-Presupuesto reparte el ingreso del mes en Día a día, Fijos, Deudas y Ahorro y metas. Los límites por categoría se repiten cada mes. «Ver propuesta» calcula límites con los gastos anteriores y no guarda nada hasta que se aceptan.
+Presupuesto reparte el ingreso del mes en Día a día, Fijos, Deudas y Ahorro y metas. Los límites por categoría se repiten cada mes. «Ver propuesta» calcula límites con los gastos anteriores y no guarda nada hasta que se aceptan. Al revisar un aviso del banco se elige de qué límite sale el gasto. Si el concepto o el comercio se parecen a uno (`LimitChoice`), Pepper lo pregunta y no lo asigna sin respuesta.
 
 Los dibujos de gastos, ingresos, pagos y categorías salen de `ConceptArt`. Cada dibujo tiene una lista de sinónimos. Se busca primero por el nombre y después por la categoría, sin distinguir acentos, mayúsculas ni plurales. Si no hay coincidencia se muestra la inicial. Para reconocer una palabra nueva, agrégala a `synonyms`.
 

@@ -152,13 +152,15 @@ struct AlertReview: Encodable, Equatable, Sendable {
   /// The expected deposit or bill that it pays.
   var link: NoticeLink.Ref?
 
-  /// `concept` is what the user wrote while reviewing it. Nothing else changes in that step.
+  /// `concept` and `category` are what the user chose while reviewing it. Nothing else changes in that step.
   static func accept(
-    _ alert: BankAlert, link: NoticeLink.Ref? = nil, concept: AlertChanges.Field = .keep
+    _ alert: BankAlert, link: NoticeLink.Ref? = nil, concept: AlertChanges.Field = .keep,
+    category: AlertChanges.Field = .keep
   ) -> AlertReview {
-    AlertReview(
+    let changes = AlertChanges(concept: concept, category: category)
+    return AlertReview(
       code: alert.code, version: alert.version, decision: .accept,
-      changes: concept == .keep ? nil : AlertChanges(concept: concept),
+      changes: changes.isEmpty ? nil : changes,
       distinct: alert.hasMatches ? true : nil, personal: alert.isIncome ? true : nil, link: link)
   }
   static func discard(_ alert: BankAlert) -> AlertReview {
