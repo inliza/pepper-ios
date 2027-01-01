@@ -3,7 +3,7 @@ import SwiftUI
 struct HomeView: View {
   /// What home opens over itself, so that going back returns to it.
   enum Route: String, Identifiable, Hashable {
-    case due, plan
+    case due, plan, notifications
     var id: Self { self }
   }
   private enum Choice { case add(Adding), product }
@@ -112,6 +112,7 @@ struct HomeView: View {
         switch route {
         case .due: DueScreen(model: model)
         case .plan: CardPlanScreen(model: model, undo: undo)
+        case .notifications: NotificationsScreen(model: model)
         }
       }
       .sheet(item: $adding) { item in
@@ -151,6 +152,10 @@ struct HomeView: View {
         .accessibilityLabel("Popps").accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("homePepperLogo")
       Spacer()
+      // An older server has none.
+      if model.data?.notifications != nil {
+        NotificationBell(count: model.newNotifications) { route = .notifications }
+      }
       Button { choosing = true } label: { HeaderIcon("plus") }
         .accessibilityLabel("Agregar").disabled(model.data == nil)
       Button {

@@ -99,6 +99,8 @@ struct Dashboard: Sendable {
   var payments: [Payment] = []
   var accounts: [Wallet] = []
   var alerts: Alerts?
+  /// Nil while the API does not offer them or they could not be read.
+  var notifications: Notifications?
   var loans: [LoanBody] = []
   var cards: [CardDates] = []
   var banks: [BankCatalog.Bank] = []

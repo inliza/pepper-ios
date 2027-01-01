@@ -22,6 +22,7 @@ struct DashboardRepository: Sendable {
     async let payments: [Payment] = read("overview/commitments")
     async let projections: [Projection] = read("planning/evolution")
     async let alerts: Alerts? = try? read("inbox/list", body: ["status": "pending"])
+    async let notifications: Notifications? = try? read("notifications")
     let first = String(ProductDraft.day(Date()).prefix(7)) + "-01T00:00:00-04:00"
     async let custody: [CustodyRow]? = try? read("custody/balances")
     async let parties: [Party]? = try? read("custody/parties")
@@ -33,7 +34,7 @@ struct DashboardRepository: Sendable {
       positions: positions, consolidated: consolidated, budget: budget, cardPlan: cardPlan,
       projections: projections,
       payments: payments, accounts: accounts,
-      alerts: alerts, loans: schedules.loans, cards: schedules.cards ?? [], banks: catalog.institutions, custody: custody,
+      alerts: alerts, notifications: notifications, loans: schedules.loans, cards: schedules.cards ?? [], banks: catalog.institutions, custody: custody,
       parties: parties,
       activity: activity, monthActivity: month,
       received: income.map { Movement.personal($0, kind: "income") },
@@ -58,6 +59,8 @@ final class DashboardModel {
   var loading = false
   var error: String?
   var currency = "DOP"
+  /// Up to when the notifications were seen in this session.
+  var notificationsSeen: Date?
   private static let unreachable = "No pudimos actualizar tus datos. Revisa la conexión e inténtalo de nuevo."
   init(repository: DashboardRepository) { self.repository = repository }
 
@@ -100,7 +103,7 @@ final class DashboardModel {
           budget: DemoBudget.current, cardPlan: DemoCardPlan.read(nil, nil),
           payments: payments,
           accounts: DemoProducts.wallets,
-          alerts: alerts, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: DemoProducts.custody, activity: expenses, monthActivity: expenses, received: [],
+          alerts: alerts, notifications: DemoNotifications.current, loans: DemoProducts.loans, cards: DemoProducts.dates, banks: banks ?? [], custody: DemoProducts.custody, activity: expenses, monthActivity: expenses, received: [],
           expenses: Movement.personal(expenses, kind: "expense"))
       }
       return nil
